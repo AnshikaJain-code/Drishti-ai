@@ -1,0 +1,98 @@
+# Python virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Python caches and build artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.tox/
+.nox/
+.coverage
+.coverage.*
+htmlcov/
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# Dependency and package managers
+pip-wheel-metadata/
+*.whl
+.pdm-python
+.pdm.toml
+.uv/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+secrets/
+.secrets/
+
+# Databases and local data
+*.db
+*.sqlite
+*.sqlite3
+*.db-journal
+*.db-wal
+*.db-shm
+
+# Uploads, evidence, reports, and generated files
+uploads/
+storage/
+media/
+exports/
+generated/
+reports/output/
+*.pdf
+*.csv
+*.xlsx
+
+# AI and ML artifacts
+models/
+checkpoints/
+model_cache/
+.cache/
+*.onnx
+*.pt
+*.pth
+*.safetensors
+
+# Frontend dependencies and builds
+node_modules/
+.next/
+.nuxt/
+dist/
+coverage/
+.parcel-cache/
+.vite/
+*.tsbuildinfo
+
+# Logs and runtime output
+*.log
+logs/
+tmp/
+temp/
+.tmp/
+
+# Editors and operating systems
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# Container and deployment output
+.docker/
+docker-data/
