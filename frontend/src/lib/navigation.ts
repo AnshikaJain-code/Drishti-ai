@@ -1,21 +1,18 @@
 import {
+  BarChart3,
   ClipboardCheck,
   FileCheck2,
   LayoutDashboard,
-  MapPin,
+  Settings,
   ShieldCheck,
-  Users,
 } from 'lucide-react'
 import type { NavigationItem } from '../types/navigation'
 
 export const primaryNavigation: NavigationItem[] = [
-  { label: 'Overview', icon: LayoutDashboard },
-  { label: 'Field Tasks', icon: ClipboardCheck },
-  { label: 'Evidence', icon: FileCheck2 },
-  { label: 'Locations', icon: MapPin },
-]
-
-export const managementNavigation: NavigationItem[] = [
-  { label: 'Review Queue', icon: ShieldCheck },
-  { label: 'Team', icon: Users },
+  { label: 'Overview', icon: LayoutDashboard, path: '/' },
+  { label: 'Field Tasks', icon: ClipboardCheck, path: '/tasks' },
+  { label: 'Evidence Explorer', icon: FileCheck2, path: '/evidence' },
+  { label: 'Review Queue', icon: ShieldCheck, path: '/review' },
+  { label: 'Reports', icon: BarChart3, path: '/reports' },
+  { label: 'Settings', icon: Settings, path: '/settings' },
 ]

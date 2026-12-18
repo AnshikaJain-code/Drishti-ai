@@ -1,20 +1,18 @@
 import { Bell, CircleHelp, Settings } from 'lucide-react'
-import { managementNavigation, primaryNavigation } from '../lib/navigation'
+import { NavLink } from 'react-router-dom'
+import { primaryNavigation } from '../lib/navigation'
 import type { NavigationItem } from '../types/navigation'
 
 type SidebarProps = {
   activeItem: string
-  onNavigate: (label: string) => void
 }
 
 function NavigationGroup({
   items,
   activeItem,
-  onNavigate,
 }: {
   items: NavigationItem[]
   activeItem: string
-  onNavigate: (label: string) => void
 }) {
   return (
     <nav className="space-y-1" aria-label="Primary navigation">
@@ -23,10 +21,9 @@ function NavigationGroup({
         const isActive = item.label === activeItem
 
         return (
-          <button
+          <NavLink
             key={item.label}
-            type="button"
-            onClick={() => onNavigate(item.label)}
+            to={item.path ?? `/${item.label.toLowerCase().replaceAll(' ', '-')}`}
             className={`flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors ${
               isActive
                 ? 'bg-slate-800 text-white'
@@ -36,16 +33,16 @@ function NavigationGroup({
           >
             <Icon size={18} strokeWidth={1.8} aria-hidden="true" />
             <span>{item.label}</span>
-          </button>
+          </NavLink>
         )
       })}
     </nav>
   )
 }
 
-export function Sidebar({ activeItem, onNavigate }: SidebarProps) {
+export function Sidebar({ activeItem }: SidebarProps) {
   return (
-    <aside className="flex h-screen w-64 shrink-0 flex-col border-r border-slate-800 bg-slate-950 px-4 py-5 text-slate-100">
+    <aside className="flex h-dvh w-64 shrink-0 flex-col overflow-y-auto border-r border-slate-800 bg-slate-950 px-4 py-5 text-slate-100">
       <div className="flex items-center gap-3 px-2">
         <div className="flex size-9 items-center justify-center rounded-lg bg-blue-600 text-sm font-bold">
           D
@@ -60,22 +57,7 @@ export function Sidebar({ activeItem, onNavigate }: SidebarProps) {
         <p className="mb-2 px-3 text-xs font-semibold uppercase tracking-wider text-slate-500">
           Workspace
         </p>
-        <NavigationGroup
-          items={primaryNavigation}
-          activeItem={activeItem}
-          onNavigate={onNavigate}
-        />
-      </div>
-
-      <div className="mt-7">
-        <p className="mb-2 px-3 text-xs font-semibold uppercase tracking-wider text-slate-500">
-          Management
-        </p>
-        <NavigationGroup
-          items={managementNavigation}
-          activeItem={activeItem}
-          onNavigate={onNavigate}
-        />
+        <NavigationGroup items={primaryNavigation} activeItem={activeItem} />
       </div>
 
       <div className="mt-auto space-y-1 border-t border-slate-800 pt-4">
