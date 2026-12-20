@@ -60,6 +60,8 @@ reports/output/
 
 # AI and ML artifacts
 models/
+!backend/app/models/
+!backend/app/models/*.py
 checkpoints/
 model_cache/
 .cache/

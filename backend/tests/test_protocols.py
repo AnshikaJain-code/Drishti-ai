@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.api.dependencies import get_current_user
 from app.database.session import get_db
 from app.main import app
 from app.models.task_protocol import TaskProtocol
@@ -38,13 +39,18 @@ def db_session() -> MagicMock:
 
 
 @pytest.fixture
-def client(db_session: MagicMock) -> Generator[TestClient, None, None]:
+def client(
+    db_session: MagicMock,
+    admin_user: object,
+) -> Generator[TestClient, None, None]:
     previous_override = app.dependency_overrides.get(get_db)
+    previous_auth_override = app.dependency_overrides.get(get_current_user)
 
     def override_get_db() -> Generator[MagicMock, None, None]:
         yield db_session
 
     app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_current_user] = lambda: admin_user
     try:
         with TestClient(app) as test_client:
             yield test_client
@@ -53,6 +59,10 @@ def client(db_session: MagicMock) -> Generator[TestClient, None, None]:
             app.dependency_overrides.pop(get_db, None)
         else:
             app.dependency_overrides[get_db] = previous_override
+        if previous_auth_override is None:
+            app.dependency_overrides.pop(get_current_user, None)
+        else:
+            app.dependency_overrides[get_current_user] = previous_auth_override
 
 
 def make_protocol(

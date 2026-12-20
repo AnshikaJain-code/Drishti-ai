@@ -15,10 +15,17 @@ from pydantic import AwareDatetime
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.api.dependencies import (
+    get_current_user,
+    get_task_for_user,
+    require_roles,
+    review_visible_statuses,
+)
 from app.database.session import get_db
-from app.models.enums import EvidenceType
+from app.models.enums import EvidenceType, UserRole
 from app.models.evidence import Evidence
 from app.models.task import Task
+from app.models.user import User
 from app.schemas.evidence import EvidenceResponse, EvidenceUpdate
 from app.storage.local import (
     EvidenceStorageError,
@@ -29,9 +36,10 @@ from app.storage.local import (
 
 router = APIRouter(prefix="/evidence", tags=["evidence"])
 logger = logging.getLogger(__name__)
-AUTH_LIMITATION = (
-    "Authentication and task ownership authorization are not implemented. "
-    "This endpoint must not be treated as access-controlled."
+ACCESS_DESCRIPTION = (
+    "Requires a bearer token. Workers are limited to evidence for their own "
+    "tasks; experts can access review-stage tasks; administrators can access "
+    "all tasks."
 )
 
 
@@ -73,7 +81,7 @@ def _close_upload_file(file: UploadFile) -> None:
     "/upload/{task_id}",
     response_model=EvidenceResponse,
     status_code=status.HTTP_201_CREATED,
-    description=AUTH_LIMITATION,
+    description=ACCESS_DESCRIPTION,
 )
 def upload_evidence(
     task_id: UUID,
@@ -82,14 +90,12 @@ def upload_evidence(
     captured_at: AwareDatetime | None = Form(default=None),
     db: Session = Depends(get_db),
     storage: LocalEvidenceStorage = Depends(get_evidence_storage),
+    current_user: User = Depends(
+        require_roles(UserRole.WORKER, UserRole.ADMIN)
+    ),
 ) -> Evidence:
     try:
-        task = db.query(Task).filter(Task.id == task_id).first()
-        if task is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Task not found.",
-            )
+        task = get_task_for_user(task_id, current_user, db)
 
         try:
             stored_file = storage.store(
@@ -155,7 +161,7 @@ def upload_evidence(
 @router.get(
     "/",
     response_model=list[EvidenceResponse],
-    description=AUTH_LIMITATION,
+    description=ACCESS_DESCRIPTION,
 )
 def list_evidence(
     skip: int = Query(default=0, ge=0),
@@ -163,8 +169,16 @@ def list_evidence(
     task_id: UUID | None = None,
     evidence_type: EvidenceType | None = None,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ) -> list[Evidence]:
-    query = db.query(Evidence)
+    if task_id is not None:
+        get_task_for_user(task_id, current_user, db)
+
+    query = db.query(Evidence).join(Task, Evidence.task_id == Task.id)
+    if current_user.role is UserRole.WORKER:
+        query = query.filter(Task.assigned_worker_id == current_user.id)
+    elif current_user.role is UserRole.EXPERT:
+        query = query.filter(Task.status.in_(review_visible_statuses()))
     if task_id is not None:
         query = query.filter(Evidence.task_id == task_id)
     if evidence_type is not None:
@@ -180,11 +194,12 @@ def list_evidence(
 @router.get(
     "/{evidence_id}",
     response_model=EvidenceResponse,
-    description=AUTH_LIMITATION,
+    description=ACCESS_DESCRIPTION,
 )
 def get_evidence(
     evidence_id: UUID,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ) -> Evidence:
     evidence = db.query(Evidence).filter(Evidence.id == evidence_id).first()
     if evidence is None:
@@ -192,18 +207,22 @@ def get_evidence(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Evidence not found.",
         )
+    get_task_for_user(evidence.task_id, current_user, db)
     return evidence
 
 
 @router.patch(
     "/{evidence_id}",
     response_model=EvidenceResponse,
-    description=AUTH_LIMITATION,
+    description=ACCESS_DESCRIPTION,
 )
 def update_evidence(
     evidence_id: UUID,
     evidence_update: EvidenceUpdate,
     db: Session = Depends(get_db),
+    current_user: User = Depends(
+        require_roles(UserRole.WORKER, UserRole.ADMIN)
+    ),
 ) -> Evidence:
     evidence = db.query(Evidence).filter(Evidence.id == evidence_id).first()
     if evidence is None:
@@ -211,6 +230,7 @@ def update_evidence(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Evidence not found.",
         )
+    get_task_for_user(evidence.task_id, current_user, db)
 
     changes = evidence_update.model_dump(exclude_unset=True)
     if "evidence_type" in changes:

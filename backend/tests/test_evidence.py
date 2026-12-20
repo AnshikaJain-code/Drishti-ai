@@ -14,12 +14,14 @@ from fastapi.testclient import TestClient
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
+from app.api.dependencies import get_current_user
 from app.api.v1.endpoints.evidence import get_evidence_storage
 from app.database.session import get_db
 from app.main import app
 from app.models.enums import EvidenceType, TaskStatus
 from app.models.evidence import Evidence
 from app.models.task import Task
+from app.models.user import User
 from app.storage.local import (
     MAX_UPLOAD_SIZE,
     EmptyEvidenceFileError,
@@ -58,6 +60,7 @@ VALID_FILES = [
 def new_query() -> MagicMock:
     query = MagicMock()
     query.filter.return_value = query
+    query.join.return_value = query
     query.order_by.return_value = query
     query.offset.return_value = query
     query.limit.return_value = query
@@ -68,7 +71,7 @@ def new_query() -> MagicMock:
 
 @pytest.fixture
 def queries() -> dict[type[object], MagicMock]:
-    return {Task: new_query(), Evidence: new_query()}
+    return {Task: new_query(), Evidence: new_query(), User: new_query()}
 
 
 @pytest.fixture
@@ -93,15 +96,18 @@ def storage(tmp_path: Path) -> LocalEvidenceStorage:
 def client(
     db_session: MagicMock,
     storage: LocalEvidenceStorage,
+    admin_user: User,
 ) -> Generator[TestClient, None, None]:
     previous_db_override = app.dependency_overrides.get(get_db)
     previous_storage_override = app.dependency_overrides.get(get_evidence_storage)
+    previous_auth_override = app.dependency_overrides.get(get_current_user)
 
     def override_get_db() -> Generator[MagicMock, None, None]:
         yield db_session
 
     app.dependency_overrides[get_db] = override_get_db
     app.dependency_overrides[get_evidence_storage] = lambda: storage
+    app.dependency_overrides[get_current_user] = lambda: admin_user
     try:
         with TestClient(app) as test_client:
             yield test_client
@@ -116,12 +122,16 @@ def client(
             app.dependency_overrides[get_evidence_storage] = (
                 previous_storage_override
             )
+        if previous_auth_override is None:
+            app.dependency_overrides.pop(get_current_user, None)
+        else:
+            app.dependency_overrides[get_current_user] = previous_auth_override
 
 
-def make_task() -> Task:
+def make_task(task_id: UUID | None = None) -> Task:
     now = datetime.now(timezone.utc)
     return Task(
-        id=uuid4(),
+        id=task_id or uuid4(),
         title="Inspect equipment",
         protocol_id=uuid4(),
         status=TaskStatus.PENDING,
@@ -425,6 +435,8 @@ def test_upload_creates_record_and_stores_metadata(
     record = db_session.add.call_args.args[0]
     assert record.file_path
     assert (storage.root / record.file_path).is_file()
+    assert record.file_path not in response.text
+    assert str(storage.root) not in response.text
     assert store.call_args.args[0].closed
 
 
@@ -511,6 +523,7 @@ def test_list_evidence_supports_pagination_and_filters(
 ) -> None:
     task_id = uuid4()
     evidence = make_evidence(task_id=task_id)
+    queries[Task].first.return_value = make_task(task_id)
     query = queries[Evidence]
     query.all.return_value = [evidence]
 
@@ -537,6 +550,7 @@ def test_get_existing_evidence_and_hide_file_reference(
 ) -> None:
     evidence = make_evidence()
     queries[Evidence].first.return_value = evidence
+    queries[Task].first.return_value = make_task(evidence.task_id)
 
     response = client.get(f"/api/v1/evidence/{evidence.id}")
 
@@ -561,6 +575,7 @@ def test_patch_updates_captured_at_and_keeps_system_metadata(
     original_type = evidence.evidence_type
     original_metadata = dict(evidence.evidence_metadata)
     queries[Evidence].first.return_value = evidence
+    queries[Task].first.return_value = make_task(evidence.task_id)
 
     response = client.patch(
         f"/api/v1/evidence/{evidence.id}",
@@ -624,6 +639,7 @@ def test_patch_empty_update_is_a_no_op(
 ) -> None:
     evidence = make_evidence()
     queries[Evidence].first.return_value = evidence
+    queries[Task].first.return_value = make_task(evidence.task_id)
 
     response = client.patch(f"/api/v1/evidence/{evidence.id}", json={})
 
@@ -638,6 +654,7 @@ def test_patch_rolls_back_when_database_commit_fails(
 ) -> None:
     evidence = make_evidence()
     queries[Evidence].first.return_value = evidence
+    queries[Task].first.return_value = make_task(evidence.task_id)
     db_session.commit.side_effect = OperationalError(
         "UPDATE",
         {},
@@ -669,6 +686,7 @@ def test_patch_rejects_immutable_file_fields(
 ) -> None:
     evidence = make_evidence()
     queries[Evidence].first.return_value = evidence
+    queries[Task].first.return_value = make_task(evidence.task_id)
 
     response = client.patch(
         f"/api/v1/evidence/{evidence.id}",

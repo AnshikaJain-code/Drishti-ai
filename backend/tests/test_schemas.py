@@ -76,20 +76,29 @@ def test_creation_inputs_validate_enums_json_and_readiness_semantics() -> None:
 
 
 def test_user_creation_defaults_to_worker_and_rejects_expert_role() -> None:
-    user = UserCreate(name="Worker", email="worker@example.com")
+    user = UserCreate(
+        name="Worker",
+        email="worker@example.com",
+        password="a-strong-password-123",
+    )
 
     assert user.role is UserRole.WORKER
     with pytest.raises(ValidationError):
         UserCreate(
             name="Expert",
             email="expert@example.com",
+            password="a-strong-password-123",
             role=UserRole.EXPERT,
         )
 
 
 def test_invalid_email_enum_and_naive_datetime_are_rejected() -> None:
     with pytest.raises(ValidationError):
-        UserCreate(name="Worker", email="not-an-email")
+        UserCreate(
+            name="Worker",
+            email="not-an-email",
+            password="a-strong-password-123",
+        )
 
     with pytest.raises(ValidationError):
         ValidationFindingCreate(

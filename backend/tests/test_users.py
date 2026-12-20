@@ -9,6 +9,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.api.dependencies import get_current_user
+from app.core.security import verify_password
 from app.database.session import get_db
 from app.main import app
 from app.models.enums import UserRole
@@ -23,13 +25,18 @@ def db_session() -> MagicMock:
 
 
 @pytest.fixture
-def client(db_session: MagicMock) -> Generator[TestClient, None, None]:
+def client(
+    db_session: MagicMock,
+    admin_user: User,
+) -> Generator[TestClient, None, None]:
     previous_override = app.dependency_overrides.get(get_db)
+    previous_auth_override = app.dependency_overrides.get(get_current_user)
 
     def override_get_db() -> Generator[MagicMock, None, None]:
         yield db_session
 
     app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_current_user] = lambda: admin_user
     try:
         with TestClient(app) as test_client:
             yield test_client
@@ -38,6 +45,10 @@ def client(db_session: MagicMock) -> Generator[TestClient, None, None]:
             app.dependency_overrides.pop(get_db, None)
         else:
             app.dependency_overrides[get_db] = previous_override
+        if previous_auth_override is None:
+            app.dependency_overrides.pop(get_current_user, None)
+        else:
+            app.dependency_overrides[get_current_user] = previous_auth_override
 
 
 def make_user(
@@ -73,7 +84,11 @@ def test_create_user_returns_worker_without_sensitive_fields(
 
     response = client.post(
         "/api/v1/users/",
-        json={"name": "Field Worker", "email": "worker@example.com"},
+        json={
+            "name": "Field Worker",
+            "email": "worker@example.com",
+            "password": "a-strong-password-123",
+        },
     )
 
     assert response.status_code == 201
@@ -90,6 +105,13 @@ def test_create_user_returns_worker_without_sensitive_fields(
         "created_at",
         "updated_at",
     }
+    assert "password" not in body
+    assert "password_hash" not in body
+    created_user = db_session.add.call_args.args[0]
+    assert created_user.password_hash != "a-strong-password-123"
+    assert created_user.password_hash is not None
+    assert created_user.password_hash.startswith("$argon2id$")
+    assert verify_password("a-strong-password-123", created_user.password_hash)
     db_session.add.assert_called_once()
     db_session.commit.assert_called_once()
 
@@ -102,7 +124,11 @@ def test_create_user_rejects_duplicate_email(
 
     response = client.post(
         "/api/v1/users/",
-        json={"name": "Another Worker", "email": "worker@example.com"},
+        json={
+            "name": "Another Worker",
+            "email": "worker@example.com",
+            "password": "a-strong-password-123",
+        },
     )
 
     assert response.status_code == 409
@@ -124,7 +150,11 @@ def test_create_user_handles_duplicate_email_race(
 
     response = client.post(
         "/api/v1/users/",
-        json={"name": "Field Worker", "email": "worker@example.com"},
+        json={
+            "name": "Field Worker",
+            "email": "worker@example.com",
+            "password": "a-strong-password-123",
+        },
     )
 
     assert response.status_code == 409
@@ -170,21 +200,33 @@ def test_list_users_supports_pagination(
     query.offset.return_value.limit.assert_called_once_with(1)
 
 
-def test_creation_cannot_assign_expert_role(
+@pytest.mark.parametrize("role", ["expert", "admin"])
+def test_public_registration_cannot_assign_privileged_role(
     client: TestClient,
     db_session: MagicMock,
+    role: str,
 ) -> None:
     response = client.post(
         "/api/v1/users/",
         json={
             "name": "Expert",
             "email": "expert@example.com",
-            "role": "expert",
+            "password": "a-strong-password-123",
+            "role": role,
         },
     )
 
     assert response.status_code == 422
     db_session.query.assert_not_called()
+
+
+def test_registration_requires_password(client: TestClient) -> None:
+    response = client.post(
+        "/api/v1/users/",
+        json={"name": "Field Worker", "email": "worker@example.com"},
+    )
+
+    assert response.status_code == 422
 
 
 @pytest.mark.parametrize(

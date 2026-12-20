@@ -1,7 +1,7 @@
 from typing import Literal
 from uuid import UUID
 
-from pydantic import AwareDatetime, Field
+from pydantic import AwareDatetime, Field, SecretStr
 
 from app.models.enums import UserRole
 from app.schemas.common import InputSchema, ORMResponseSchema, PartialUpdateSchema
@@ -18,6 +18,7 @@ class UserBase(InputSchema):
 
 class UserCreate(UserBase):
     role: Literal[UserRole.WORKER] = UserRole.WORKER
+    password: SecretStr = Field(min_length=12, max_length=128)
 
 
 class UserUpdate(PartialUpdateSchema):

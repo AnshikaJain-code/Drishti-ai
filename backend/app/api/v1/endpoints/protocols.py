@@ -4,8 +4,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.api.dependencies import get_current_user, require_roles
 from app.database.session import get_db
+from app.models.enums import UserRole
 from app.models.task_protocol import TaskProtocol
+from app.models.user import User
 from app.schemas.task_protocol import (
     TaskProtocolCreate,
     TaskProtocolResponse,
@@ -41,6 +44,7 @@ def _commit_or_raise_conflict(db: Session) -> None:
 def create_protocol(
     protocol_data: TaskProtocolCreate,
     db: Session = Depends(get_db),
+    _: User = Depends(require_roles(UserRole.ADMIN)),
 ) -> TaskProtocol:
     existing_protocol = (
         db.query(TaskProtocol)
@@ -75,6 +79,7 @@ def list_protocols(
     limit: int = Query(default=100, ge=1, le=100),
     is_active: bool | None = None,
     db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
 ) -> list[TaskProtocol]:
     query = db.query(TaskProtocol)
     if is_active is not None:
@@ -91,6 +96,7 @@ def list_protocols(
 def get_protocol(
     protocol_id: UUID,
     db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
 ) -> TaskProtocol:
     protocol = db.query(TaskProtocol).filter(TaskProtocol.id == protocol_id).first()
     if protocol is None:
@@ -106,6 +112,7 @@ def update_protocol(
     protocol_id: UUID,
     protocol_update: TaskProtocolUpdate,
     db: Session = Depends(get_db),
+    _: User = Depends(require_roles(UserRole.ADMIN)),
 ) -> TaskProtocol:
     protocol = db.query(TaskProtocol).filter(TaskProtocol.id == protocol_id).first()
     if protocol is None:

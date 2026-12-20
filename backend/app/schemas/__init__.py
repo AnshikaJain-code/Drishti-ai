@@ -1,5 +1,6 @@
 """API and domain data schemas."""
 
+from app.schemas.auth import AccessTokenResponse, LoginRequest
 from app.schemas.evidence import (
     EvidenceBase,
     EvidenceCreate,
@@ -22,6 +23,7 @@ from app.schemas.review import (
     ReviewBase,
     ReviewCreate,
     ReviewResponse,
+    ReviewSubmission,
     ReviewUpdate,
 )
 from app.schemas.task import TaskBase, TaskCreate, TaskResponse, TaskUpdate
@@ -52,6 +54,7 @@ from app.schemas.validation_rule import (
 )
 
 __all__ = [
+    "AccessTokenResponse",
     "EvidenceBase",
     "EvidenceCreate",
     "EvidenceRelationshipBase",
@@ -60,6 +63,7 @@ __all__ = [
     "EvidenceRelationshipUpdate",
     "EvidenceResponse",
     "EvidenceUpdate",
+    "LoginRequest",
     "ObservationBase",
     "ObservationCreate",
     "ObservationResponse",
@@ -67,6 +71,7 @@ __all__ = [
     "ReviewBase",
     "ReviewCreate",
     "ReviewResponse",
+    "ReviewSubmission",
     "ReviewUpdate",
     "TaskBase",
     "TaskCreate",

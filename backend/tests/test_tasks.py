@@ -8,10 +8,12 @@ from fastapi.testclient import TestClient
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.api.dependencies import get_current_user
 from app.database.session import get_db
 from app.main import app
-from app.models.enums import TaskStatus, UserRole
+from app.models.enums import ReviewDecision, TaskStatus, UserRole
 from app.models.evidence import Evidence
+from app.models.review import Review
 from app.models.task import Task
 from app.models.task_protocol import TaskProtocol
 from app.models.user import User
@@ -35,6 +37,7 @@ def queries() -> dict[type[object], MagicMock]:
         TaskProtocol: new_query(),
         User: new_query(),
         Evidence: new_query(),
+        Review: new_query(),
     }
 
 
@@ -55,13 +58,18 @@ def db_session(queries: dict[type[object], MagicMock]) -> MagicMock:
 
 
 @pytest.fixture
-def client(db_session: MagicMock) -> Generator[TestClient, None, None]:
+def client(
+    db_session: MagicMock,
+    admin_user: User,
+) -> Generator[TestClient, None, None]:
     previous_override = app.dependency_overrides.get(get_db)
+    previous_auth_override = app.dependency_overrides.get(get_current_user)
 
     def override_get_db() -> Generator[MagicMock, None, None]:
         yield db_session
 
     app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_current_user] = lambda: admin_user
     try:
         with TestClient(app) as test_client:
             yield test_client
@@ -70,6 +78,10 @@ def client(db_session: MagicMock) -> Generator[TestClient, None, None]:
             app.dependency_overrides.pop(get_db, None)
         else:
             app.dependency_overrides[get_db] = previous_override
+        if previous_auth_override is None:
+            app.dependency_overrides.pop(get_current_user, None)
+        else:
+            app.dependency_overrides[get_current_user] = previous_auth_override
 
 
 def make_protocol(*, is_active: bool = True) -> TaskProtocol:
@@ -321,6 +333,15 @@ def test_valid_status_transitions(
 ) -> None:
     task = make_task(status=current_status)
     queries[Task].first.return_value = task
+    if next_status is TaskStatus.COMPLETED:
+        queries[Review].first.return_value = Review(
+            id=uuid4(),
+            task_id=task.id,
+            expert_id=uuid4(),
+            decision=ReviewDecision.APPROVED_FOR_NEXT_STEP,
+            comments=None,
+            reviewed_at=datetime.now(timezone.utc),
+        )
 
     response = client.patch(
         f"/api/v1/tasks/{task.id}",
@@ -356,6 +377,23 @@ def test_invalid_status_transitions_return_conflict(
     response = client.patch(
         f"/api/v1/tasks/{task.id}",
         json={"status": next_status.value},
+    )
+
+    assert response.status_code == 409
+    db_session.commit.assert_not_called()
+
+
+def test_task_cannot_be_completed_without_approved_expert_review(
+    client: TestClient,
+    db_session: MagicMock,
+    queries: dict[type[object], MagicMock],
+) -> None:
+    task = make_task(status=TaskStatus.UNDER_REVIEW)
+    queries[Task].first.return_value = task
+
+    response = client.patch(
+        f"/api/v1/tasks/{task.id}",
+        json={"status": TaskStatus.COMPLETED.value},
     )
 
     assert response.status_code == 409
