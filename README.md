@@ -76,6 +76,36 @@ Technology choices are architecture targets and may be revised with documented r
 - Secrets must come from managed environment configuration, never source control.
 - Protocol changes require compatibility and migration consideration.
 
-## Getting Started
+## Backend Foundation
 
-No application dependencies or runtime services are configured yet. The repository currently provides the intended package structure and contribution context. Implementation work should start with a clearly scoped service or protocol component.
+The backend foundation uses FastAPI, Pydantic v2, SQLAlchemy 2.x, Alembic, and PostgreSQL through Psycopg. The health endpoint is available at `/health`; versioned API routes are mounted under `/api/v1`.
+
+### Start the backend locally
+
+1. Install Python 3.12 or newer.
+2. From the repository root, create and activate a virtual environment:
+
+   ```powershell
+   py -3.12 -m venv backend\.venv
+   backend\.venv\Scripts\Activate.ps1
+   ```
+
+3. Install backend dependencies and configure the local database URL:
+
+   ```powershell
+   pip install -r backend\requirements.txt
+   Copy-Item backend\.env.example backend\.env
+   ```
+
+   Replace the `USER` and `PASSWORD` placeholders in `backend\.env` with credentials for a local PostgreSQL instance.
+
+4. Start the API from the backend directory:
+
+   ```powershell
+   Set-Location backend
+   uvicorn app.main:app --reload
+   ```
+
+   The API listens at `http://127.0.0.1:8000`. Interactive API documentation is available at `/docs`.
+
+The health endpoint verifies that the application responds; PostgreSQL connectivity has not been validated by that endpoint or by the backend startup tests.

@@ -49,7 +49,7 @@ secrets/
 
 # Uploads, evidence, reports, and generated files
 uploads/
-storage/
+/storage/
 media/
 exports/
 generated/
@@ -96,3 +96,5 @@ Thumbs.db
 # Container and deployment output
 .docker/
 docker-data/
+.env
+.venv-linux/
