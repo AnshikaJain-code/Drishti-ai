@@ -30,13 +30,12 @@ class EvidenceCreate(EvidenceBase):
 
 
 class EvidenceUpdate(PartialUpdateSchema):
-    non_nullable_fields = frozenset({"evidence_metadata", "evidence_type"})
+    non_nullable_fields = frozenset({"evidence_type"})
 
     evidence_type: EvidenceType | None = None
     original_filename: str | None = Field(default=None, max_length=1024)
     mime_type: str | None = Field(default=None, max_length=255)
     captured_at: AwareDatetime | None = None
-    evidence_metadata: JsonObject | None = None
 
 
 class EvidenceResponse(ORMResponseSchema):

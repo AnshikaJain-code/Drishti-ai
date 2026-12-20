@@ -1,4 +1,5 @@
 import hashlib
+import logging
 import os
 import re
 from dataclasses import dataclass
@@ -7,6 +8,8 @@ from typing import BinaryIO
 from uuid import uuid4
 
 from app.models.enums import EvidenceType
+
+logger = logging.getLogger(__name__)
 
 MAX_UPLOAD_SIZE = 20 * 1024 * 1024
 CHUNK_SIZE = 64 * 1024
@@ -176,9 +179,21 @@ class LocalEvidenceStorage:
         finally:
             if not succeeded:
                 if temp_created:
-                    temporary_path.unlink(missing_ok=True)
+                    self._cleanup_path(temporary_path, "temporary")
                 if final_created:
-                    final_path.unlink(missing_ok=True)
+                    self._cleanup_path(final_path, "partially stored")
+
+    @staticmethod
+    def _cleanup_path(path: Path, file_description: str) -> None:
+        try:
+            path.unlink(missing_ok=True)
+        except OSError as error:
+            logger.error(
+                "Could not remove %s evidence file after a failed storage "
+                "operation (%s).",
+                file_description,
+                type(error).__name__,
+            )
 
     def remove(self, reference: str) -> bool:
         if not _REFERENCE_PATTERN.fullmatch(reference):

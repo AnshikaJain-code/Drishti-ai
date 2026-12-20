@@ -2,6 +2,8 @@ from collections.abc import Generator
 from dataclasses import asdict
 from datetime import datetime, timezone
 from io import BytesIO
+import hashlib
+import logging
 from pathlib import Path
 import re
 from unittest.mock import MagicMock
@@ -169,6 +171,7 @@ def test_storage_accepts_supported_formats(
 
     assert isinstance(stored, StoredEvidenceFile)
     assert stored.file_size == len(content)
+    assert stored.sha256 == hashlib.sha256(content).hexdigest()
     assert re.fullmatch(r"[0-9a-f]{32}\.[a-z0-9]+", stored.reference)
     assert (storage.root / stored.reference).read_bytes() == content
     assert str(tmp_path) not in str(asdict(stored))
@@ -279,6 +282,69 @@ def test_storage_cleans_partial_file_when_stream_read_fails(
     assert list(storage.root.iterdir()) == []
 
 
+def test_cleanup_failure_does_not_mask_validation_error_or_log_path(
+    storage: LocalEvidenceStorage,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    original_unlink = Path.unlink
+
+    def fail_partial_cleanup(
+        path: Path,
+        *args: object,
+        **kwargs: object,
+    ) -> None:
+        if path.name.endswith(".part"):
+            raise PermissionError("simulated cleanup failure")
+        original_unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", fail_partial_cleanup)
+    with caplog.at_level(logging.ERROR, logger="app.storage.local"):
+        with pytest.raises(InvalidEvidenceFileError):
+            storage.store(
+                BytesIO(b"not a PNG"),
+                original_filename="image.png",
+                mime_type="image/png",
+                evidence_type=EvidenceType.IMAGE,
+            )
+
+    assert "Could not remove temporary evidence file" in caplog.text
+    assert str(storage.root) not in caplog.text
+    monkeypatch.setattr(Path, "unlink", original_unlink)
+    for path in storage.root.iterdir():
+        path.unlink()
+
+
+def test_storage_removes_final_file_if_temp_unlink_fails(
+    storage: LocalEvidenceStorage,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    original_unlink = Path.unlink
+    failed_once = False
+
+    def fail_first_temp_unlink(
+        path: Path,
+        *args: object,
+        **kwargs: object,
+    ) -> None:
+        nonlocal failed_once
+        if path.name.endswith(".part") and not failed_once:
+            failed_once = True
+            raise PermissionError("simulated unlink failure")
+        original_unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", fail_first_temp_unlink)
+    with pytest.raises(EvidenceStorageError):
+        storage.store(
+            BytesIO(PNG_SIGNATURE + b"image"),
+            original_filename="image.png",
+            mime_type="image/png",
+            evidence_type=EvidenceType.IMAGE,
+        )
+
+    assert list(storage.root.iterdir()) == []
+
+
 def test_storage_remove_only_accepts_generated_references(
     storage: LocalEvidenceStorage,
 ) -> None:
@@ -323,9 +389,12 @@ def test_upload_creates_record_and_stores_metadata(
     filename: str,
     mime_type: str,
     content: bytes,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     task = make_task()
     queries[Task].first.return_value = task
+    store = MagicMock(wraps=storage.store)
+    monkeypatch.setattr(storage, "store", store)
 
     response = client.post(
         f"/api/v1/evidence/upload/{task.id}",
@@ -340,6 +409,7 @@ def test_upload_creates_record_and_stores_metadata(
     assert body["original_filename"] == filename
     assert body["mime_type"] == mime_type
     assert body["evidence_metadata"]["file_size"] == len(content)
+    assert body["evidence_metadata"]["sha256"] == hashlib.sha256(content).hexdigest()
     assert set(body) == {
         "id",
         "task_id",
@@ -355,6 +425,7 @@ def test_upload_creates_record_and_stores_metadata(
     record = db_session.add.call_args.args[0]
     assert record.file_path
     assert (storage.root / record.file_path).is_file()
+    assert store.call_args.args[0].closed
 
 
 def test_upload_rejects_missing_task_before_storing(
@@ -374,9 +445,13 @@ def test_upload_rejects_missing_task_before_storing(
 def test_upload_rejects_empty_file(
     client: TestClient,
     queries: dict[type[object], MagicMock],
+    storage: LocalEvidenceStorage,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     queries[Task].first.return_value = make_task()
     task = queries[Task].first.return_value
+    store = MagicMock(wraps=storage.store)
+    monkeypatch.setattr(storage, "store", store)
 
     response = client.post(
         f"/api/v1/evidence/upload/{task.id}",
@@ -385,6 +460,7 @@ def test_upload_rejects_empty_file(
     )
 
     assert response.status_code == 422
+    assert store.call_args.args[0].closed
 
 
 def test_upload_rejects_file_over_size_limit(
@@ -475,7 +551,7 @@ def test_get_missing_evidence_returns_404(client: TestClient) -> None:
     assert response.status_code == 404
 
 
-def test_patch_updates_metadata_and_keeps_file_identity(
+def test_patch_updates_captured_at_and_keeps_system_metadata(
     client: TestClient,
     db_session: MagicMock,
     queries: dict[type[object], MagicMock],
@@ -483,24 +559,62 @@ def test_patch_updates_metadata_and_keeps_file_identity(
     evidence = make_evidence()
     original_reference = evidence.file_path
     original_type = evidence.evidence_type
+    original_metadata = dict(evidence.evidence_metadata)
     queries[Evidence].first.return_value = evidence
 
     response = client.patch(
         f"/api/v1/evidence/{evidence.id}",
         json={
-            "evidence_metadata": {"review": {"note": "verified"}},
             "original_filename": "renamed.png",
+            "captured_at": "2026-01-02T03:04:05+00:00",
         },
     )
 
     assert response.status_code == 200
-    assert response.json()["evidence_metadata"] == {
-        "review": {"note": "verified"}
-    }
+    assert evidence.evidence_metadata == original_metadata
+    assert evidence.captured_at == datetime(
+        2026,
+        1,
+        2,
+        3,
+        4,
+        5,
+        tzinfo=timezone.utc,
+    )
     assert evidence.file_path == original_reference
     assert evidence.evidence_type is original_type
     assert evidence.original_filename == "renamed.png"
     db_session.commit.assert_called_once()
+
+
+def test_patch_rejects_system_generated_metadata_tampering(
+    client: TestClient,
+    db_session: MagicMock,
+    queries: dict[type[object], MagicMock],
+) -> None:
+    evidence = make_evidence()
+    evidence.evidence_metadata = {
+        "storage_backend": "local",
+        "file_size": 24,
+        "sha256": "server-generated",
+    }
+    original_metadata = dict(evidence.evidence_metadata)
+    queries[Evidence].first.return_value = evidence
+
+    response = client.patch(
+        f"/api/v1/evidence/{evidence.id}",
+        json={
+            "evidence_metadata": {
+                "storage_backend": "attacker-controlled",
+                "file_size": 0,
+                "sha256": "forged",
+            },
+        },
+    )
+
+    assert response.status_code == 422
+    assert evidence.evidence_metadata == original_metadata
+    db_session.commit.assert_not_called()
 
 
 def test_patch_empty_update_is_a_no_op(

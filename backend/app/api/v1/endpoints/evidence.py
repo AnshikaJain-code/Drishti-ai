@@ -1,3 +1,4 @@
+import logging
 from uuid import UUID
 
 from fastapi import (
@@ -27,6 +28,7 @@ from app.storage.local import (
 )
 
 router = APIRouter(prefix="/evidence", tags=["evidence"])
+logger = logging.getLogger(__name__)
 AUTH_LIMITATION = (
     "Authentication and task ownership authorization are not implemented. "
     "This endpoint must not be treated as access-controlled."
@@ -44,6 +46,10 @@ def _remove_uploaded_file(
     try:
         storage.remove(reference)
     except EvidenceStorageError as error:
+        logger.error(
+            "Could not remove stored evidence after database failure (%s).",
+            type(error).__name__,
+        )
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=(
@@ -51,6 +57,16 @@ def _remove_uploaded_file(
                 "cleanup also failed."
             ),
         ) from error
+
+
+def _close_upload_file(file: UploadFile) -> None:
+    try:
+        file.file.close()
+    except OSError as error:
+        logger.error(
+            "Could not close the uploaded evidence file (%s).",
+            type(error).__name__,
+        )
 
 
 @router.post(
@@ -67,70 +83,73 @@ def upload_evidence(
     db: Session = Depends(get_db),
     storage: LocalEvidenceStorage = Depends(get_evidence_storage),
 ) -> Evidence:
-    task = db.query(Task).filter(Task.id == task_id).first()
-    if task is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Task not found.",
-        )
-
     try:
-        stored_file = storage.store(
-            file.file,
-            original_filename=file.filename,
-            mime_type=file.content_type,
+        task = db.query(Task).filter(Task.id == task_id).first()
+        if task is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Task not found.",
+            )
+
+        try:
+            stored_file = storage.store(
+                file.file,
+                original_filename=file.filename,
+                mime_type=file.content_type,
+                evidence_type=evidence_type,
+            )
+        except EvidenceTooLargeError as error:
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                detail=str(error),
+            ) from error
+        except EvidenceValidationError as error:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=str(error),
+            ) from error
+        except EvidenceStorageError as error:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Evidence file could not be stored.",
+            ) from error
+
+        evidence = Evidence(
+            task_id=task.id,
             evidence_type=evidence_type,
+            file_path=stored_file.reference,
+            original_filename=stored_file.original_filename,
+            mime_type=stored_file.mime_type,
+            captured_at=captured_at,
+            evidence_metadata={
+                "storage_backend": "local",
+                "file_size": stored_file.file_size,
+                "sha256": stored_file.sha256,
+            },
         )
-    except EvidenceTooLargeError as error:
-        raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail=str(error),
-        ) from error
-    except EvidenceValidationError as error:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=str(error),
-        ) from error
-    except EvidenceStorageError as error:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Evidence file could not be stored.",
-        ) from error
 
-    evidence = Evidence(
-        task_id=task.id,
-        evidence_type=evidence_type,
-        file_path=stored_file.reference,
-        original_filename=stored_file.original_filename,
-        mime_type=stored_file.mime_type,
-        captured_at=captured_at,
-        evidence_metadata={
-            "storage_backend": "local",
-            "file_size": stored_file.file_size,
-            "sha256": stored_file.sha256,
-        },
-    )
+        try:
+            db.add(evidence)
+            db.commit()
+        except IntegrityError as error:
+            db.rollback()
+            _remove_uploaded_file(storage, stored_file.reference)
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Evidence could not be associated with the task.",
+            ) from error
+        except SQLAlchemyError as error:
+            db.rollback()
+            _remove_uploaded_file(storage, stored_file.reference)
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Evidence metadata could not be saved.",
+            ) from error
 
-    try:
-        db.add(evidence)
-        db.commit()
-    except IntegrityError as error:
-        db.rollback()
-        _remove_uploaded_file(storage, stored_file.reference)
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Evidence could not be associated with the task.",
-        ) from error
-    except SQLAlchemyError as error:
-        db.rollback()
-        _remove_uploaded_file(storage, stored_file.reference)
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Evidence metadata could not be saved.",
-        ) from error
-
-    db.refresh(evidence)
-    return evidence
+        db.refresh(evidence)
+        return evidence
+    finally:
+        _close_upload_file(file)
 
 
 @router.get(
