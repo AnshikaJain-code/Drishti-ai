@@ -12,6 +12,7 @@ EXPECTED_TABLES = {
     "observations",
     "validation_rules",
     "validation_findings",
+    "validation_finding_observations",
     "reviews",
     "task_reports",
     "evidence_relationships",

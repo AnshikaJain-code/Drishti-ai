@@ -11,12 +11,14 @@ from app.api.dependencies import (
     review_visible_statuses,
 )
 from app.database.session import get_db
+from app.evidence_graph.service import get_task_evidence_graph
 from app.models.enums import ReviewDecision, TaskStatus, UserRole
 from app.models.evidence import Evidence
 from app.models.review import Review
 from app.models.task import Task
 from app.models.task_protocol import TaskProtocol
 from app.models.user import User
+from app.schemas.evidence_graph import TaskEvidenceGraphResponse
 from app.schemas.review import ReviewResponse, ReviewSubmission
 from app.schemas.task import TaskCreate, TaskResponse, TaskUpdate
 
@@ -161,6 +163,19 @@ def get_task(
     current_user: User = Depends(get_current_user),
 ) -> Task:
     return get_task_for_user(task_id, current_user, db)
+
+
+@router.get(
+    "/{task_id}/evidence-graph",
+    response_model=TaskEvidenceGraphResponse,
+)
+def get_task_graph(
+    task_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> TaskEvidenceGraphResponse:
+    get_task_for_user(task_id, current_user, db)
+    return get_task_evidence_graph(db, task_id)
 
 
 @router.patch("/{task_id}", response_model=TaskResponse)

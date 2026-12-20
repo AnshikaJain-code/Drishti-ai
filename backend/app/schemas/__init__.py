@@ -7,6 +7,14 @@ from app.schemas.evidence import (
     EvidenceResponse,
     EvidenceUpdate,
 )
+from app.schemas.evidence_graph import (
+    EvidenceGraphEvidenceNode,
+    EvidenceGraphFindingNode,
+    EvidenceGraphObservationNode,
+    EvidenceObservationGraphEdge,
+    FindingObservationGraphEdge,
+    TaskEvidenceGraphResponse,
+)
 from app.schemas.evidence_relationship import (
     EvidenceRelationshipBase,
     EvidenceRelationshipCreate,
@@ -46,6 +54,11 @@ from app.schemas.validation_finding import (
     ValidationFindingResponse,
     ValidationFindingUpdate,
 )
+from app.schemas.validation_finding_observation import (
+    ValidationFindingObservationBase,
+    ValidationFindingObservationCreate,
+    ValidationFindingObservationResponse,
+)
 from app.schemas.validation_rule import (
     ValidationRuleBase,
     ValidationRuleCreate,
@@ -57,12 +70,17 @@ __all__ = [
     "AccessTokenResponse",
     "EvidenceBase",
     "EvidenceCreate",
+    "EvidenceGraphEvidenceNode",
+    "EvidenceGraphFindingNode",
+    "EvidenceGraphObservationNode",
+    "EvidenceObservationGraphEdge",
     "EvidenceRelationshipBase",
     "EvidenceRelationshipCreate",
     "EvidenceRelationshipResponse",
     "EvidenceRelationshipUpdate",
     "EvidenceResponse",
     "EvidenceUpdate",
+    "FindingObservationGraphEdge",
     "LoginRequest",
     "ObservationBase",
     "ObservationCreate",
@@ -84,6 +102,7 @@ __all__ = [
     "TaskReportResponse",
     "TaskReportUpdate",
     "TaskResponse",
+    "TaskEvidenceGraphResponse",
     "TaskUpdate",
     "UserBase",
     "UserCreate",
@@ -91,6 +110,9 @@ __all__ = [
     "UserUpdate",
     "ValidationFindingBase",
     "ValidationFindingCreate",
+    "ValidationFindingObservationBase",
+    "ValidationFindingObservationCreate",
+    "ValidationFindingObservationResponse",
     "ValidationFindingResponse",
     "ValidationFindingUpdate",
     "ValidationRuleBase",

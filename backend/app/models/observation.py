@@ -9,6 +9,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     String,
+    UniqueConstraint,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -26,6 +27,11 @@ class Observation(Base):
         Index("ix_observations_task_id", "task_id"),
         Index("ix_observations_evidence_id", "evidence_id"),
         Index("ix_observations_observation_type", "observation_type"),
+        UniqueConstraint(
+            "id",
+            "task_id",
+            name="uq_observations_id_task_id",
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
@@ -63,6 +69,15 @@ class Observation(Base):
     evidence_relationships: Mapped[list["EvidenceRelationship"]] = relationship(
         back_populates="target_observation",
         cascade="all, delete-orphan",
+    )
+    finding_associations: Mapped[
+        list["ValidationFindingObservation"]
+    ] = relationship(
+        back_populates="observation",
+        cascade="all, delete-orphan",
+        foreign_keys="[ValidationFindingObservation.observation_id, "
+        "ValidationFindingObservation.task_id]",
+        overlaps="finding,observation_associations",
     )
 
     def __repr__(self) -> str:

@@ -2,7 +2,13 @@ from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import DateTime, Enum as SAEnum, ForeignKey, Index
+from sqlalchemy import (
+    DateTime,
+    Enum as SAEnum,
+    ForeignKey,
+    Index,
+    UniqueConstraint,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -16,6 +22,11 @@ class ValidationFinding(Base):
         Index("ix_validation_findings_task_id", "task_id"),
         Index("ix_validation_findings_rule_id", "rule_id"),
         Index("ix_validation_findings_status", "status"),
+        UniqueConstraint(
+            "id",
+            "task_id",
+            name="uq_validation_findings_id_task_id",
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
@@ -66,6 +77,15 @@ class ValidationFinding(Base):
     task: Mapped["Task"] = relationship(back_populates="findings")
     rule: Mapped["ValidationRule | None"] = relationship(
         back_populates="findings",
+    )
+    observation_associations: Mapped[
+        list["ValidationFindingObservation"]
+    ] = relationship(
+        back_populates="finding",
+        cascade="all, delete-orphan",
+        foreign_keys="[ValidationFindingObservation.finding_id, "
+        "ValidationFindingObservation.task_id]",
+        overlaps="finding_associations,observation",
     )
 
     def __repr__(self) -> str:

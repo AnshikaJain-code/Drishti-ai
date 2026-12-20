@@ -19,6 +19,9 @@ from app.models.task_protocol import TaskProtocol
 from app.models.task_report import TaskReport
 from app.models.user import User
 from app.models.validation_finding import ValidationFinding
+from app.models.validation_finding_observation import (
+    ValidationFindingObservation,
+)
 from app.models.validation_rule import ValidationRule
 
 __all__ = [
@@ -39,5 +42,6 @@ __all__ = [
     "User",
     "UserRole",
     "ValidationFinding",
+    "ValidationFindingObservation",
     "ValidationRule",
 ]
