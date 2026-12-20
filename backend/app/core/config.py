@@ -6,6 +6,14 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
+    # AI provider credentials (optional)
+    groq_api_key: SecretStr | None = None
+    gemini_api_key: SecretStr | None = None
+
+    # Configurable provider models
+    groq_transcription_model: str = "whisper-large-v3-turbo"
+    groq_observation_model: str = "llama-3.3-70b-versatile"
+    gemini_vision_model: str = "gemini-2.5-flash"
     database_url: PostgresDsn
     jwt_secret_key: SecretStr | None = None
     jwt_algorithm: Literal["HS256", "HS384", "HS512"] = "HS256"
