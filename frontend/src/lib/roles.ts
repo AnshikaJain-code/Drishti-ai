@@ -1,5 +1,12 @@
 import type { RoleDefinition, UserRole } from '../types/domain'
 
+export const roleAccess = {
+  all: ['Field Worker', 'Reviewer', 'Administrator'],
+  workspace: ['Field Worker', 'Administrator'],
+  review: ['Reviewer', 'Administrator'],
+  administrator: ['Administrator'],
+} as const satisfies Record<string, readonly UserRole[]>
+
 export const roles: readonly RoleDefinition[] = [
   {
     role: 'Administrator',
@@ -15,11 +22,6 @@ export const roles: readonly RoleDefinition[] = [
     role: 'Reviewer',
     description: 'Review submitted evidence and record expert review decisions.',
     permissions: ['review_tasks', 'request_evidence', 'approve_for_professional_review'],
-  },
-  {
-    role: 'Manager',
-    description: 'Monitor operations, review progress, and oversee reports.',
-    permissions: ['view_reports', 'view_operations', 'manage_task_assignments'],
   },
 ]
 

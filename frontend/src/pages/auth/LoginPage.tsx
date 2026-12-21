@@ -1,19 +1,24 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { PasswordField } from '../../components/PasswordField'
+import { useAuth } from '../../hooks/useAuth'
 import { AuthLayout } from '../../layout/AuthLayout'
-import { authenticateDemoUser, DemoAuthError, saveDemoSession } from '../../lib/demoAuth'
+import { ApiError } from '../../lib/apiClient'
+import { AuthStorageError } from '../../lib/authStorage'
 
 export function LoginPage() {
   const navigate = useNavigate()
   const location = useLocation()
+  const { login, error: sessionError } = useAuth()
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
-  const [registeredEmail] = useState(
-    (location.state as { registeredEmail?: string } | null)?.registeredEmail ?? '',
-  )
+  const routeState = location.state as {
+    from?: { pathname?: string }
+    registeredEmail?: string
+  } | null
+  const registeredEmail = routeState?.registeredEmail ?? ''
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
     const email = String(form.get('email') ?? '').trim()
@@ -29,16 +34,19 @@ export function LoginPage() {
     setError('')
     setLoading(true)
     try {
-      const session = authenticateDemoUser(email, password)
-      saveDemoSession(session, form.get('remember') === 'on')
-      setLoading(false)
-      navigate('/', { replace: true })
+      await login(email, password)
+      const returnPath = routeState?.from?.pathname
+      navigate(
+        returnPath?.startsWith('/') ? returnPath : '/',
+        { replace: true },
+      )
     } catch (reason) {
       setError(
-        reason instanceof DemoAuthError
+        reason instanceof ApiError || reason instanceof AuthStorageError
           ? reason.message
-          : 'Demo sign in failed. Please try again.',
+          : 'Sign in failed. Please try again.',
       )
+    } finally {
       setLoading(false)
     }
   }
@@ -46,10 +54,10 @@ export function LoginPage() {
   return (
     <AuthLayout eyebrow="Welcome back" title="Sign in to DRISHTI">
       <form onSubmit={handleSubmit} className="mt-6 space-y-5" noValidate>
-        {error && <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-red-700">{error}</p>}
-        {registeredEmail && <p role="status" className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-sm text-emerald-700">Demo account created for {registeredEmail}. Sign in to continue.</p>}
+        {(error || sessionError) && <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-red-700">{error || sessionError}</p>}
+        {registeredEmail && <p role="status" className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-sm text-emerald-700">Account created for {registeredEmail}. Sign in to continue.</p>}
         <p className="rounded-md border border-blue-200 bg-blue-50 px-3 py-2.5 text-xs leading-5 text-blue-800">
-          Demo-only authentication. Credentials are stored in this browser and are not secure; no backend authentication is implemented.
+          Sign in with your DRISHTI account to access the operations workspace.
         </p>
 
         <label className="block text-sm font-medium text-slate-700">
@@ -65,11 +73,7 @@ export function LoginPage() {
 
         <PasswordField name="password" label="Password" placeholder="Enter your password" autoComplete="current-password" />
 
-        <div className="flex items-center justify-between gap-4">
-          <label className="flex items-center gap-2 text-sm text-slate-600">
-            <input name="remember" type="checkbox" className="size-4 accent-blue-700" />
-            Remember me
-          </label>
+        <div className="flex justify-end">
           <Link to="/forgot-password" className="text-sm font-medium text-blue-700 hover:text-blue-800">
             Forgot password?
           </Link>

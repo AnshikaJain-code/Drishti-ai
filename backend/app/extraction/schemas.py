@@ -132,6 +132,7 @@ class AudioTranscriptionResult(InputSchema):
 class AudioObservationResult(InputSchema):
     source_evidence_id: UUID
     observations: list[ObservationProposal] = Field(default_factory=list)
+    uncertainties: list[ExtractionUncertainty] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def observations_match_audio_source(self) -> "AudioObservationResult":

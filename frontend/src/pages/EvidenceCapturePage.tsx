@@ -78,6 +78,7 @@ export function EvidenceCapturePage() {
   }, [audioUrl])
 
   if (!task) return <div className="rounded-xl border border-slate-200 bg-white p-8">Task not found.</div>
+  const currentTask = task
 
   function handlePhotos(event: ChangeEvent<HTMLInputElement>) {
     const files = Array.from(event.target.files ?? [])
@@ -179,7 +180,7 @@ export function EvidenceCapturePage() {
     try {
       for (const photo of photos) {
         addEvidence({
-          taskId: task.id,
+          taskId: currentTask.id,
           type: 'Photograph',
           source: 'Worker device upload (demo)',
           description: description.trim(),
@@ -192,7 +193,7 @@ export function EvidenceCapturePage() {
       if (audioBlob) {
         const recordedDataUrl = await blobToDataUrl(audioBlob)
         addEvidence({
-          taskId: task.id,
+          taskId: currentTask.id,
           type: 'Audio',
           source: 'Browser microphone recording (demo)',
           description: description.trim(),
@@ -203,7 +204,7 @@ export function EvidenceCapturePage() {
         })
       } else if (type !== 'Photograph' && photos.length === 0) {
         addEvidence({
-          taskId: task.id,
+          taskId: currentTask.id,
           type,
           source: 'Worker observation entry (demo)',
           description: description.trim(),
@@ -215,12 +216,12 @@ export function EvidenceCapturePage() {
       setError('The evidence could not be prepared for demo storage.')
       return
     }
-    navigate(`/tasks/${task.id}`)
+    navigate(`/tasks/${currentTask.id}`)
   }
 
   return (
     <div className="mx-auto max-w-5xl">
-      <PageHeader eyebrow={task.id} title="Capture evidence" description="Frontend capture demonstration. No transcription or image analysis is performed." />
+      <PageHeader eyebrow={currentTask.id} title="Capture evidence" description="Frontend capture demonstration. No transcription or image analysis is performed." />
       {error && <p role="alert" className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_280px]">

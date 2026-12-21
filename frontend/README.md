@@ -1,6 +1,26 @@
-# React + TypeScript + Vite
+# DRISHTI AI Frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+## API configuration
+
+The frontend uses `VITE_API_BASE_URL` for backend requests. It defaults to
+`http://localhost:8000/api/v1`. Copy `.env.example` to `.env.local` and set
+the URL for the environment you are running. Do not add credentials or tokens
+to frontend environment files.
+
+Authentication uses the backend signup, login, and user-profile endpoints.
+JWTs are stored in `sessionStorage` only and are cleared when the session ends;
+passwords are never persisted by the frontend. `sessionStorage` remains
+accessible to JavaScript running on this origin, so this does not prevent an
+XSS vulnerability from stealing an active token. The frontend does not use
+HttpOnly cookies because the current backend returns JWTs in its response body.
+
+## Development
+
+Run `npm run dev`, `npm run build`, and `npm run lint` from this directory.
+
+## Vite template notes
+
+The project uses React, TypeScript, Vite, Tailwind CSS, and Oxlint.
 
 Currently, two official plugins are available:
 

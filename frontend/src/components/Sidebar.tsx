@@ -1,10 +1,11 @@
 import { Bell, CircleHelp, Settings } from 'lucide-react'
 import { NavLink } from 'react-router-dom'
-import { primaryNavigation } from '../lib/navigation'
 import type { NavigationItem } from '../types/navigation'
+import { useAuth } from '../hooks/useAuth'
 
 type SidebarProps = {
   activeItem: string
+  items: NavigationItem[]
 }
 
 function NavigationGroup({
@@ -40,7 +41,17 @@ function NavigationGroup({
   )
 }
 
-export function Sidebar({ activeItem }: SidebarProps) {
+export function Sidebar({ activeItem, items }: SidebarProps) {
+  const { user } = useAuth()
+  const initials = user?.name
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part.charAt(0))
+    .join('')
+    .toUpperCase() || 'U'
+
   return (
     <aside className="flex h-dvh w-64 shrink-0 flex-col overflow-y-auto border-r border-slate-800 bg-slate-950 px-4 py-5 text-slate-100">
       <div className="flex items-center gap-3 px-2">
@@ -57,7 +68,7 @@ export function Sidebar({ activeItem }: SidebarProps) {
         <p className="mb-2 px-3 text-xs font-semibold uppercase tracking-wider text-slate-500">
           Workspace
         </p>
-        <NavigationGroup items={primaryNavigation} activeItem={activeItem} />
+        <NavigationGroup items={items} activeItem={activeItem} />
       </div>
 
       <div className="mt-auto space-y-1 border-t border-slate-800 pt-4">
@@ -71,11 +82,11 @@ export function Sidebar({ activeItem }: SidebarProps) {
         </button>
         <button type="button" className="mt-3 flex w-full items-center gap-3 rounded-md px-2 py-2 text-left hover:bg-slate-800/70">
           <div className="flex size-8 items-center justify-center rounded-full bg-slate-700 text-xs font-semibold">
-            AJ
+            {initials}
           </div>
           <div className="min-w-0">
-            <p className="truncate text-sm font-medium">Anshika Jain</p>
-            <p className="truncate text-xs text-slate-400">Administrator</p>
+            <p className="truncate text-sm font-medium">{user?.name ?? 'Account'}</p>
+            <p className="truncate text-xs text-slate-400">{user?.role ?? ''}</p>
           </div>
           <Bell className="ml-auto text-slate-400" size={16} aria-hidden="true" />
         </button>

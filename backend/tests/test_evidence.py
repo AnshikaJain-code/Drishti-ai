@@ -18,7 +18,7 @@ from app.api.dependencies import get_current_user
 from app.api.v1.endpoints.evidence import get_evidence_storage
 from app.database.session import get_db
 from app.main import app
-from app.models.enums import EvidenceType, TaskStatus
+from app.models.enums import EvidenceType, TaskStatus, UserRole
 from app.models.evidence import Evidence
 from app.models.task import Task
 from app.models.user import User
@@ -41,6 +41,7 @@ VALID_FILES = [
     (EvidenceType.IMAGE, "photo.jpeg", "image/jpeg", b"\xff\xd8\xff\xe0JPEG"),
     (EvidenceType.IMAGE, "photo.png", "image/png", PNG_SIGNATURE + b"image"),
     (EvidenceType.AUDIO, "recording.mp3", "audio/mpeg", b"ID3\x04\x00\x00audio"),
+    (EvidenceType.AUDIO, "recording.ogg", "audio/ogg", b"OggS\x00\x02audio"),
     (
         EvidenceType.AUDIO,
         "recording.wav",
@@ -355,6 +356,57 @@ def test_storage_removes_final_file_if_temp_unlink_fails(
     assert list(storage.root.iterdir()) == []
 
 
+def test_storage_opens_valid_evidence_file(storage):
+    from io import BytesIO
+
+    stored = storage.store(
+        BytesIO(b"\x89PNG\r\n\x1a\n" + b"\x00" * 16),
+        original_filename="sample.png",
+        mime_type="image/png",
+        evidence_type=EvidenceType.IMAGE,
+    )
+
+    with storage.open(stored.reference) as source:
+        assert source.read() == b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
+        assert not source.closed
+
+    assert source.closed
+
+
+def test_storage_open_rejects_invalid_and_missing_references(storage):
+    with pytest.raises(InvalidStorageReferenceError):
+        with storage.open("../outside.png"):
+            pass
+
+    with pytest.raises(InvalidStorageReferenceError):
+        with storage.open("00000000000000000000000000000000.png"):
+            pass
+
+
+def test_storage_open_rejects_symlinks(storage, tmp_path):
+    from io import BytesIO
+
+    stored = storage.store(
+        BytesIO(b"\x89PNG\r\n\x1a\n" + b"\x00" * 16),
+        original_filename="sample.png",
+        mime_type="image/png",
+        evidence_type=EvidenceType.IMAGE,
+    )
+
+    outside_file = tmp_path / "outside.png"
+    outside_file.write_bytes(b"private content")
+
+    storage_path = storage.root / "00000000000000000000000000000000.png"
+    storage_path.symlink_to(outside_file)
+
+    with pytest.raises(InvalidStorageReferenceError):
+        with storage.open(storage_path.name):
+            pass
+
+    assert storage_path.is_symlink()
+    assert outside_file.read_bytes() == b"private content"
+
+
 def test_storage_remove_only_accepts_generated_references(
     storage: LocalEvidenceStorage,
 ) -> None:
@@ -563,6 +615,139 @@ def test_get_missing_evidence_returns_404(client: TestClient) -> None:
     response = client.get(f"/api/v1/evidence/{uuid4()}")
 
     assert response.status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("evidence_type", "filename", "mime_type", "content"),
+    [
+        (
+            EvidenceType.IMAGE,
+            "capture.jpg",
+            "image/jpeg",
+            b"\xff\xd8\xff\xe0JPEG content",
+        ),
+        (
+            EvidenceType.AUDIO,
+            "recording.ogg",
+            "audio/ogg",
+            b"OggS\x00\x02audio content",
+        ),
+    ],
+)
+def test_get_evidence_content_returns_file_and_safe_headers(
+    client: TestClient,
+    queries: dict[type[object], MagicMock],
+    storage: LocalEvidenceStorage,
+    evidence_type: EvidenceType,
+    filename: str,
+    mime_type: str,
+    content: bytes,
+) -> None:
+    stored = storage.store(
+        BytesIO(content),
+        original_filename=filename,
+        mime_type=mime_type,
+        evidence_type=evidence_type,
+    )
+    task = make_task()
+    evidence = make_evidence(
+        task_id=task.id,
+        evidence_type=evidence_type,
+        file_path=stored.reference,
+    )
+    evidence.mime_type = mime_type
+    queries[Evidence].first.return_value = evidence
+    queries[Task].first.return_value = task
+
+    response = client.get(
+        f"/api/v1/evidence/{evidence.id}/content",
+    )
+
+    assert response.status_code == 200
+    assert response.content == content
+    assert response.headers["content-type"] == mime_type
+    assert response.headers["content-disposition"] == "inline"
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["cache-control"] == "private, no-store"
+    assert response.headers["content-length"] == str(len(content))
+    assert stored.reference not in response.headers.values()
+    assert str(storage.root) not in response.headers.values()
+
+
+def test_get_missing_evidence_content_returns_404(
+    client: TestClient,
+) -> None:
+    response = client.get(f"/api/v1/evidence/{uuid4()}/content")
+
+    assert response.status_code == 404
+
+
+def test_get_evidence_content_returns_404_when_file_is_missing(
+    client: TestClient,
+    queries: dict[type[object], MagicMock],
+) -> None:
+    evidence = make_evidence(file_path="a" * 32 + ".png")
+    queries[Evidence].first.return_value = evidence
+    queries[Task].first.return_value = make_task(evidence.task_id)
+
+    response = client.get(
+        f"/api/v1/evidence/{evidence.id}/content",
+    )
+
+    assert response.status_code == 404
+    assert "Evidence content is unavailable." in response.json()["detail"]
+
+
+def test_get_evidence_content_rejects_invalid_storage_reference(
+    client: TestClient,
+    queries: dict[type[object], MagicMock],
+) -> None:
+    evidence = make_evidence(file_path="../outside.png")
+    queries[Evidence].first.return_value = evidence
+    queries[Task].first.return_value = make_task(evidence.task_id)
+
+    response = client.get(
+        f"/api/v1/evidence/{evidence.id}/content",
+    )
+
+    assert response.status_code == 404
+    assert "outside.png" not in response.text
+
+
+def test_worker_cannot_get_another_workers_evidence_content(
+    client: TestClient,
+    queries: dict[type[object], MagicMock],
+    storage: LocalEvidenceStorage,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    worker = User(
+        id=uuid4(),
+        name="Test Worker",
+        email="worker@example.com",
+        role=UserRole.WORKER,
+        is_active=True,
+        created_at=datetime.now(timezone.utc),
+        updated_at=datetime.now(timezone.utc),
+    )
+    task = make_task()
+    task.assigned_worker_id = uuid4()
+    evidence = make_evidence(task_id=task.id)
+    queries[Evidence].first.return_value = evidence
+    queries[Task].first.return_value = task
+    monkeypatch.setitem(
+        app.dependency_overrides,
+        get_current_user,
+        lambda: worker,
+    )
+    open_storage = MagicMock(wraps=storage.open)
+    monkeypatch.setattr(storage, "open", open_storage)
+
+    response = client.get(
+        f"/api/v1/evidence/{evidence.id}/content",
+    )
+
+    assert response.status_code == 404
+    open_storage.assert_not_called()
 
 
 def test_patch_updates_captured_at_and_keeps_system_metadata(

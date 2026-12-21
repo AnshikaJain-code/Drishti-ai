@@ -1,5 +1,7 @@
 
 import json
+import logging
+import re
 from typing import BinaryIO
 from uuid import UUID
 
@@ -17,6 +19,42 @@ from app.extraction.schemas import (
     SourceReference,
     VisualExtractionResult,
 )
+
+logger = logging.getLogger(__name__)
+_MAX_PROVIDER_ERROR_MESSAGE_LENGTH = 500
+_SENSITIVE_ASSIGNMENT_PATTERN = re.compile(
+    r"""(?ix)
+    (?P<prefix>["']?(?:x-goog-api-key|google[-_ ]?api[-_ ]?key|api[-_ ]?key|
+    authorization|access[-_ ]?token|key)["']?\s*[:=]\s*)
+    (?:bearer\s+)?(?:"[^"]*"|'[^']*'|[^\s,;}\]]+)
+    """
+)
+_BEARER_TOKEN_PATTERN = re.compile(
+    r"(?i)\bbearer\s+[^\s,;}\]]+"
+)
+_GOOGLE_API_KEY_PATTERN = re.compile(
+    r"\bAIza[0-9A-Za-z_-]{20,}\b"
+)
+
+
+def _safe_provider_error_message(message: object) -> str:
+    if not isinstance(message, str):
+        return "No provider error message was provided."
+
+    safe_message = _SENSITIVE_ASSIGNMENT_PATTERN.sub(
+        r"\g<prefix>[REDACTED]",
+        message,
+    )
+    safe_message = _BEARER_TOKEN_PATTERN.sub(
+        "Bearer [REDACTED]",
+        safe_message,
+    )
+    safe_message = _GOOGLE_API_KEY_PATTERN.sub("[REDACTED]", safe_message)
+    safe_message = re.sub(r"[\r\n\t]+", " ", safe_message).strip()
+
+    if len(safe_message) > _MAX_PROVIDER_ERROR_MESSAGE_LENGTH:
+        return safe_message[: _MAX_PROVIDER_ERROR_MESSAGE_LENGTH - 3] + "..."
+    return safe_message
 
 
 class GeminiImageObservationProvider:
@@ -134,7 +172,17 @@ Rules:
                     temperature=0.0,
                 ),
             )
-        except errors.APIError:
+        except errors.APIError as exc:
+            status_code = getattr(exc, "code", None)
+            if isinstance(status_code, bool) or not isinstance(status_code, int):
+                status_code = None
+            logger.warning(
+                "Gemini image extraction API request failed "
+                "(exception_type=%s, status_code=%s, message=%s)",
+                type(exc).__name__,
+                status_code,
+                _safe_provider_error_message(exc.message),
+            )
             return self._unavailable(
                 source_evidence_id,
                 ExtractionUncertaintyCode.PROVIDER_UNAVAILABLE,

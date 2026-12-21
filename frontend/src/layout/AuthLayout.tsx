@@ -37,7 +37,7 @@ export function AuthLayout({
           </p>
         </div>
 
-        <p className="text-xs text-slate-500">Demo workspace · No live authentication</p>
+        <p className="text-xs text-slate-500">DRISHTI · Field operations platform</p>
       </section>
 
       <section className="flex min-h-dvh items-center justify-center px-4 py-8 sm:px-8">

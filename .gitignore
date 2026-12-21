@@ -100,3 +100,6 @@ Thumbs.db
 docker-data/
 .env
 .venv-linux/
+
+# Backend uploaded evidence (never commit user files)
+/backend/storage/

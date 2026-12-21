@@ -8,13 +8,21 @@ import { StatCard } from '../ui/StatCard'
 import { StatusBadge } from '../ui/StatusBadge'
 import { useNavigate } from 'react-router-dom'
 import { useDrishtiStore } from '../hooks/useDrishtiStore'
+import { useTasks } from '../hooks/useTasks'
+import { useAuth } from '../hooks/useAuth'
 
 export function DashboardPage() {
   const navigate = useNavigate()
-  const { tasks, evidence } = useDrishtiStore()
-  const reviewCount = tasks.filter((task) => task.status === 'Ready for Review' || task.status === 'Incomplete').length
+  const { evidence } = useDrishtiStore()
+  const { tasks, status, error, refreshTasks } = useTasks()
+  const { user } = useAuth()
+  const canOpenTasks =
+    user?.role === 'Field Worker' || user?.role === 'Administrator'
+  const reviewCount = tasks.filter((task) =>
+    task.status === 'submitted' || task.status === 'under_review',
+  ).length
   const exceptionCount = evidence.filter((item) => item.verification === 'Contradictory' || item.verification === 'Missing').length
-  const activeCount = tasks.filter((task) => task.status === 'In Progress').length
+  const activeCount = tasks.filter((task) => task.status === 'in_progress').length
   const recentTasks = tasks.slice(0, 4)
   const completeEvidence = evidence.filter((item) => item.verification === 'Verified').length
   const pendingEvidence = evidence.filter((item) => item.verification === 'Pending').length
@@ -28,15 +36,17 @@ export function DashboardPage() {
             Field operations
           </h1>
         </div>
-        <button type="button" onClick={() => navigate('/tasks')} className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800">
-          Create field task
-        </button>
+        {canOpenTasks && (
+          <button type="button" onClick={() => navigate('/tasks')} className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800">
+            Create field task
+          </button>
+        )}
       </div>
 
       <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard title="Active tasks" value={String(activeCount)} detail="Tasks currently in progress" icon={ClipboardCheck} />
+        <StatCard title="Active tasks" value={status === 'ready' ? String(activeCount) : '—'} detail="Tasks currently in progress" icon={ClipboardCheck} />
         <StatCard title="Evidence items" value={String(evidence.length)} detail="Demo files in the evidence layer" icon={FileCheck2} />
-        <StatCard title="Review queue" value={String(reviewCount)} detail="Records requiring attention" icon={ShieldCheck} />
+        <StatCard title="Review queue" value={status === 'ready' ? String(reviewCount) : '—'} detail="Tasks submitted or under review" icon={ShieldCheck} />
         <StatCard title="Exceptions" value={String(exceptionCount)} detail="Missing or contradictory indicators" icon={TriangleAlert} />
       </div>
 
@@ -47,13 +57,24 @@ export function DashboardPage() {
               <h2 className="text-sm font-semibold text-slate-900">Recent field tasks</h2>
               <p className="mt-1 text-xs text-slate-500">Current task activity and verification status</p>
             </div>
-            <StatusBadge tone="neutral">{tasks.length} records</StatusBadge>
+            <StatusBadge tone="neutral">{status === 'ready' ? `${tasks.length} records` : 'Backend tasks'}</StatusBadge>
           </div>
-          {recentTasks.length === 0 ? (
+          {status === 'loading' ? (
+            <p role="status" className="px-5 py-12 text-center text-sm text-slate-500">
+              Loading tasks…
+            </p>
+          ) : status === 'error' ? (
+            <div className="px-5 py-12 text-center">
+              <p role="alert" className="text-sm text-red-700">{error}</p>
+              <button type="button" onClick={() => void refreshTasks().catch(() => undefined)} className="mt-3 text-sm font-medium text-blue-700">
+                Retry
+              </button>
+            </div>
+          ) : recentTasks.length === 0 ? (
             <div className="flex min-h-64 items-center justify-center px-6 py-12 text-center">
               <div>
                 <ClipboardCheck className="mx-auto text-slate-400" size={24} aria-hidden="true" />
-                <p className="mt-4 text-sm font-medium text-slate-900">No field tasks yet</p>
+                <p className="mt-4 text-sm font-medium text-slate-900">No backend tasks found</p>
               </div>
             </div>
           ) : (
@@ -62,14 +83,17 @@ export function DashboardPage() {
                 <button
                   key={task.id}
                   type="button"
+                  disabled={!canOpenTasks}
                   onClick={() => navigate(`/tasks/${task.id}`)}
-                  className="flex w-full items-center justify-between px-5 py-4 text-left hover:bg-slate-50"
+                  className="flex w-full items-center justify-between px-5 py-4 text-left enabled:hover:bg-slate-50 disabled:cursor-default"
                 >
                   <div>
                     <p className="text-xs font-semibold text-slate-500">{task.id}</p>
                     <p className="mt-1 text-sm font-medium text-slate-900">{task.title}</p>
                   </div>
-                  <StatusBadge tone={task.status === 'Ready for Review' ? 'success' : task.status === 'Incomplete' ? 'warning' : 'neutral'}>{task.status}</StatusBadge>
+                  <StatusBadge tone={task.status === 'completed' ? 'success' : task.status === 'submitted' || task.status === 'under_review' ? 'warning' : 'neutral'}>
+                    {task.status.replaceAll('_', ' ')}
+                  </StatusBadge>
                 </button>
               ))}
             </div>

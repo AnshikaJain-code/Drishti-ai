@@ -2,8 +2,8 @@ import { type ReactNode, useState } from 'react'
 import { LogOut, Menu, Search } from 'lucide-react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { Sidebar } from '../components/Sidebar'
-import { primaryNavigation } from '../lib/navigation'
-import { clearDemoSession, getDemoSession } from '../lib/demoAuth'
+import { navigationForRole } from '../lib/navigation'
+import { useAuth } from '../hooks/useAuth'
 
 function titleForPath(pathname: string): string {
   if (pathname.startsWith('/tasks')) return 'Field Tasks'
@@ -18,7 +18,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false)
   const location = useLocation()
   const navigate = useNavigate()
-  const session = getDemoSession()
+  const { user, logout, error } = useAuth()
+  const navigation = user ? navigationForRole(user.role) : []
   const activeItem = titleForPath(location.pathname)
 
   return (
@@ -26,6 +27,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <div className="hidden h-dvh shrink-0 lg:block">
         <Sidebar
           activeItem={activeItem}
+          items={navigation}
         />
       </div>
 
@@ -46,7 +48,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               </div>
             </div>
             <nav className="space-y-1">
-              {primaryNavigation.map((item) => (
+              {navigation.map((item) => (
                 <NavLink
                   key={item.label}
                   to={item.path ?? `/${item.label.toLowerCase().replaceAll(' ', '-')}`}
@@ -84,11 +86,11 @@ export function AppShell({ children }: { children: ReactNode }) {
             <input type="search" placeholder="Search tasks or evidence" className="w-full bg-transparent text-sm text-slate-900 outline-none placeholder:text-slate-400" />
           </label>
           <div className="flex items-center gap-2 pl-3">
-            <span className="hidden text-sm text-slate-600 sm:inline">{session?.fullName ?? 'Demo user'}</span>
+            <span className="hidden text-sm text-slate-600 sm:inline">{user?.name ?? 'Account'}</span>
             <button
               type="button"
               onClick={() => {
-                clearDemoSession()
+                logout()
                 navigate('/login', { replace: true })
               }}
               className="inline-flex items-center gap-2 rounded-md border border-slate-200 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
@@ -100,6 +102,11 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         </header>
 
+        {error && (
+          <p role="alert" className="border-b border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700 lg:px-8">
+            {error}
+          </p>
+        )}
         <main className="flex-1 overflow-auto p-4 lg:p-8">{children}</main>
       </div>
     </div>

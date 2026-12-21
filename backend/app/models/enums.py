@@ -51,3 +51,10 @@ class ReadinessStatus(str, Enum):
     READY_FOR_REVIEW = "ready_for_review"
     INCOMPLETE = "incomplete"
     NEEDS_RECAP = "needs_recap"
+
+class ObservationReviewStatus(str, Enum):
+    PROPOSED = "proposed"
+    ACCEPTED = "accepted"
+    REJECTED = "rejected"
+    NEEDS_REVISION = "needs_revision"
+    NEEDS_REVIEW = "needs_review"

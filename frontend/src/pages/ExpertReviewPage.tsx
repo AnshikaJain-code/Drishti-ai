@@ -16,6 +16,8 @@ export function ExpertReviewPage() {
   }, [taskId, task?.reviewerComment])
 
   if (!task) return <div className="rounded-xl border border-slate-200 bg-white p-8">Case not found.</div>
+  const currentTask = task
+
   const taskEvidence = evidence.filter((item) => item.taskId === task.id)
   const missing = task.checklist.filter((item) => !item.complete)
 
@@ -25,7 +27,7 @@ export function ExpertReviewPage() {
       return
     }
     setError('')
-    updateReview(task.id, decision, comment)
+    updateReview(currentTask.id, decision, comment)
   }
 
   function handleComment(event: FormEvent) {

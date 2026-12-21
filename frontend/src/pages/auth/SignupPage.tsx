@@ -1,11 +1,13 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { PasswordField } from '../../components/PasswordField'
+import { useAuth } from '../../hooks/useAuth'
 import { AuthLayout } from '../../layout/AuthLayout'
-import { DemoAuthError, registerDemoUser } from '../../lib/demoAuth'
+import { ApiError } from '../../lib/apiClient'
 
 export function SignupPage() {
   const navigate = useNavigate()
+  const { signup } = useAuth()
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
 
@@ -14,12 +16,11 @@ export function SignupPage() {
     const form = new FormData(event.currentTarget)
     const fullName = String(form.get('fullName') ?? '').trim()
     const email = String(form.get('email') ?? '').trim()
-    const organization = String(form.get('organization') ?? '').trim()
     const password = String(form.get('password') ?? '')
     const confirmPassword = String(form.get('confirmPassword') ?? '')
     const accepted = form.get('terms') === 'on'
 
-    if (!fullName || !email || !organization || !password || !confirmPassword) {
+    if (!fullName || !email || !password || !confirmPassword) {
       setError('Complete every required field.')
       return
     }
@@ -27,8 +28,8 @@ export function SignupPage() {
       setError('Enter a valid work email address.')
       return
     }
-    if (password.length < 8) {
-      setError('Password must be at least 8 characters.')
+    if (password.length < 12 || password.length > 128) {
+      setError('Password must be between 12 and 128 characters.')
       return
     }
     if (password !== confirmPassword) {
@@ -43,18 +44,18 @@ export function SignupPage() {
     setError('')
     setLoading(true)
     try {
-      registerDemoUser({ fullName, email, organization, password })
-      setLoading(false)
+      await signup({ name: fullName, email, password })
       navigate('/login', {
         replace: true,
         state: { registeredEmail: email },
       })
     } catch (reason) {
       setError(
-        reason instanceof DemoAuthError
+        reason instanceof ApiError
           ? reason.message
-          : 'Account registration failed. Please try again.',
+          : 'Account creation failed. Please try again.',
       )
+    } finally {
       setLoading(false)
     }
   }
@@ -64,13 +65,12 @@ export function SignupPage() {
       <form onSubmit={handleSubmit} className="mt-6 space-y-4" noValidate>
         {error && <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-red-700">{error}</p>}
         <p className="rounded-md border border-blue-200 bg-blue-50 px-3 py-2.5 text-xs leading-5 text-blue-800">
-          Demo-only authentication: account details, including the password, are stored in this browser's localStorage and are not secure. No backend authentication is connected.
+          New accounts are assigned the Field Worker role.
         </p>
 
         {[
           ['fullName', 'Full name', 'text', 'name', 'Alex Morgan'],
           ['email', 'Work email', 'email', 'email', 'name@organization.com'],
-          ['organization', 'Organization name', 'text', 'organization', 'Organization name'],
         ].map(([name, label, type, autoComplete, placeholder]) => (
           <label key={name} className="block text-sm font-medium text-slate-700">
             {label}
@@ -84,12 +84,12 @@ export function SignupPage() {
           </label>
         ))}
 
-        <PasswordField name="password" label="Password" placeholder="At least 8 characters" autoComplete="new-password" />
+        <PasswordField name="password" label="Password" placeholder="At least 12 characters" autoComplete="new-password" />
         <PasswordField name="confirmPassword" label="Confirm password" placeholder="Re-enter password" autoComplete="new-password" />
 
         <label className="flex items-start gap-2 text-sm text-slate-600">
           <input name="terms" type="checkbox" className="mt-0.5 size-4 accent-blue-700" />
-          <span>I agree to the demo terms and acknowledge this frontend has no live authentication.</span>
+          <span>I agree to the terms and understand that this account will have the Field Worker role.</span>
         </label>
 
         <button type="submit" disabled={loading} className="w-full rounded-md bg-slate-950 px-4 py-2.5 text-sm font-medium text-white hover:bg-slate-800 disabled:cursor-wait disabled:opacity-70">

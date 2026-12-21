@@ -11,6 +11,8 @@ from fastapi import (
     UploadFile,
     status,
 )
+
+from fastapi.responses import StreamingResponse
 from pydantic import AwareDatetime
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -209,6 +211,51 @@ def get_evidence(
         )
     get_task_for_user(evidence.task_id, current_user, db)
     return evidence
+
+
+@router.get(
+    "/{evidence_id}/content",
+    description=ACCESS_DESCRIPTION,
+)
+def get_evidence_content(
+    evidence_id: UUID,
+    db: Session = Depends(get_db),
+    storage: LocalEvidenceStorage = Depends(get_evidence_storage),
+    current_user: User = Depends(get_current_user),
+) -> StreamingResponse:
+    evidence = (
+        db.query(Evidence)
+        .filter(Evidence.id == evidence_id)
+        .first()
+    )
+
+    if evidence is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Evidence not found.",
+        )
+
+    get_task_for_user(evidence.task_id, current_user, db)
+
+    try:
+        with storage.open(evidence.file_path) as source:
+            content = source.read()
+    except EvidenceStorageError as error:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Evidence content is unavailable.",
+        ) from error
+
+    return StreamingResponse(
+        iter([content]),
+        media_type=evidence.mime_type,
+        headers={
+            "Content-Length": str(len(content)),
+            "Content-Disposition": "inline",
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "private, no-store",
+        },
+    )
 
 
 @router.patch(

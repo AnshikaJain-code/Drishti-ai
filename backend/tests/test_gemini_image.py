@@ -1,3 +1,4 @@
+import logging
 from io import BytesIO
 from unittest.mock import MagicMock
 from uuid import uuid4
@@ -169,23 +170,52 @@ def test_rejects_invalid_image_region(evidence_id, fake_client):
     )
 
 
-def test_handles_provider_api_failure(evidence_id, fake_client):
+def test_handles_provider_api_failure_logs_safely_and_preserves_uncertainty(
+    evidence_id,
+    fake_client,
+    caplog: pytest.LogCaptureFixture,
+):
     from google.genai import errors
 
+    api_key = f"AIza{'A' * 35}"
+    bearer_token = "test-bearer-secret"
+    message = (
+        f"api_key={api_key}; Authorization: Bearer {bearer_token}; "
+        + ("provider detail " * 50)
+    )
     fake_client.models.generate_content.side_effect = errors.APIError(
         code=503,
-        response_json={"error": {"message": "Service unavailable"}},
+        response_json={
+            "error": {"message": message},
+            "image_bytes": "image-content-must-not-be-logged",
+        },
     )
 
     provider = GeminiImageObservationProvider(client=fake_client)
 
-    result = provider.extract_observations(
-        BytesIO(b"fake image"),
-        source_evidence_id=evidence_id,
-        mime_type="image/jpeg",
-    )
+    with caplog.at_level(
+        logging.WARNING,
+        logger="app.extraction.providers.gemini_image",
+    ):
+        result = provider.extract_observations(
+            BytesIO(b"fake image"),
+            source_evidence_id=evidence_id,
+            mime_type="image/jpeg",
+        )
 
     assert result.observations == []
     assert result.uncertainties[0].code == (
         ExtractionUncertaintyCode.PROVIDER_UNAVAILABLE
     )
+    assert result.uncertainties[0].message == (
+        "Gemini image extraction service is unavailable."
+    )
+    assert "exception_type=APIError" in caplog.text
+    assert "status_code=503" in caplog.text
+    assert "[REDACTED]" in caplog.text
+    assert api_key not in caplog.text
+    assert bearer_token not in caplog.text
+    assert "image-content-must-not-be-logged" not in caplog.text
+    record = caplog.records[-1]
+    logged_message = record.getMessage().split("message=", maxsplit=1)[1][:-1]
+    assert len(logged_message) <= 500

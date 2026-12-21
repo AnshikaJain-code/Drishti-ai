@@ -64,7 +64,7 @@ export type FieldTask = {
   reviewDecision?: 'Pending' | 'Requested Evidence' | 'Approved for Professional Review' | 'Escalated'
 }
 
-export type UserRole = 'Administrator' | 'Field Worker' | 'Reviewer' | 'Manager'
+export type UserRole = 'Administrator' | 'Field Worker' | 'Reviewer'
 
 export type RoleDefinition = {
   role: UserRole
