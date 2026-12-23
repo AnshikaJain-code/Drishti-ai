@@ -362,6 +362,58 @@ def test_explicit_and_direct_associations_do_not_duplicate_an_edge(
     assert graph.evidence_observation_edges[0].id == relation.id
 
 
+def test_api_preserves_repeated_relationship_records_and_image_regions(
+    client: TestClient,
+    queries: dict[type[object], MagicMock],
+) -> None:
+    task = make_task()
+    evidence = make_evidence(task.id)
+    observation = make_observation(task.id, evidence_id=evidence.id)
+    region = {
+        "x": 0.125,
+        "y": 0.25,
+        "width": 0.5,
+        "height": 0.625,
+    }
+    relationships = [
+        make_evidence_relationship(
+            evidence.id,
+            observation.id,
+            relationship_metadata={
+                "modality": "image",
+                "image_region": region,
+            },
+        ),
+        make_evidence_relationship(
+            evidence.id,
+            observation.id,
+            relationship_metadata={
+                "modality": "image",
+                "image_region": region,
+            },
+        ),
+    ]
+    queries[Task].first.return_value = task
+    queries[Evidence].all.return_value = [evidence]
+    queries[Observation].all.return_value = [observation]
+    queries[EvidenceRelationship].all.return_value = relationships
+
+    response = client.get(
+        f"/api/v1/tasks/{task.id}/evidence-graph"
+    )
+
+    assert response.status_code == 200
+    edges = response.json()["evidence_observation_edges"]
+    assert len(edges) == 2
+    assert {edge["id"] for edge in edges} == {
+        str(relationship.id) for relationship in relationships
+    }
+    assert all(
+        edge["relationship_metadata"]["image_region"] == region
+        for edge in edges
+    )
+
+
 def test_multiple_evidence_sources_can_support_one_observation(
     db_session: MagicMock,
     queries: dict[type[object], MagicMock],

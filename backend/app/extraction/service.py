@@ -1,14 +1,11 @@
 from uuid import UUID, uuid4
 
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
 
+from app.models.evidence import Evidence
 from app.models.enums import ObservationReviewStatus
 from app.models.evidence_relationship import EvidenceRelationship
 from app.models.observation import Observation
-
-from uuid import UUID
-
-from sqlalchemy.orm import Session
 
 from app.extraction.interfaces import (
     AudioObservationExtractor,
@@ -25,7 +22,6 @@ from app.extraction.schemas import (
     VisualExtractionResult,
 )
 from app.models.enums import EvidenceType
-from app.models.evidence import Evidence
 from app.storage.local import LocalEvidenceStorage
 
 
@@ -129,6 +125,9 @@ class ExtractionService:
 
         try:
             for proposal in response.proposed_observations:
+                proposal = ObservationProposal.model_validate(
+                    proposal.model_dump()
+                )
                 source_ids = {
                     reference.evidence_id
                     for reference in proposal.source_references
@@ -377,6 +376,14 @@ class ExtractionService:
                 if reference.modality != modality:
                     raise RuntimeError(
                         "Observation contains incorrect source modality."
+                    )
+                if (
+                    modality is ExtractionModality.IMAGE
+                    and reference.image_region is None
+                ):
+                    raise RuntimeError(
+                        "Image observations must include normalized "
+                        "image-region provenance."
                     )
 
     @staticmethod

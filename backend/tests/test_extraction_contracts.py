@@ -38,6 +38,10 @@ def audio_source(evidence_id=None, **location: object) -> SourceReference:
 
 
 def image_source(evidence_id=None, **location: object) -> SourceReference:
+    location.setdefault(
+        "image_region",
+        {"x": 0.1, "y": 0.1, "width": 0.2, "height": 0.2},
+    )
     return SourceReference(
         evidence_id=evidence_id or uuid4(),
         modality=ExtractionModality.IMAGE,
@@ -139,6 +143,15 @@ def test_image_source_validates_normalized_region_bounds() -> None:
 def test_source_reference_rejects_audio_locations_for_image_modality() -> None:
     with pytest.raises(ValidationError):
         image_source(audio_start_seconds=0.0, audio_end_seconds=1.0)
+
+    with pytest.raises(
+        ValidationError,
+        match="Image sources must include a normalized image region",
+    ):
+        SourceReference(
+            evidence_id=uuid4(),
+            modality=ExtractionModality.IMAGE,
+        )
 
 
 @pytest.mark.parametrize(

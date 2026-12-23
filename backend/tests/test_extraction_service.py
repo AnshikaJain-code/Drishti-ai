@@ -17,6 +17,7 @@ from app.extraction.schemas import (
     AudioTranscriptionSegment,
     ExtractionModality,
     ExtractionRequest,
+    ExtractionResponse,
     ExtractionUncertainty,
     ExtractionUncertaintyCode,
     ImageRegion,
@@ -31,6 +32,8 @@ from app.extraction.service import (
 )
 from app.models.enums import EvidenceType
 from app.models.evidence import Evidence
+from app.models.evidence_relationship import EvidenceRelationship
+from app.models.observation import Observation
 from app.storage.local import LocalEvidenceStorage
 
 
@@ -283,6 +286,224 @@ def test_combined_audio_and_image_extraction(db, storage):
     assert transcriber.call_count == 1
     assert extractor.call_count == 1
     assert image_provider.call_count == 1
+
+
+def test_audio_results_are_preserved_when_image_provider_is_unavailable(
+    db, storage
+):
+    task_id = uuid4()
+    audio = make_evidence(storage, task_id, EvidenceType.AUDIO)
+    image = make_evidence(storage, task_id, EvidenceType.IMAGE)
+    transcription = AudioTranscriptionResult(
+        source_evidence_id=audio.id,
+        transcript="Valve inspected",
+        segments=[
+            AudioTranscriptionSegment(
+                start_seconds=0.0,
+                end_seconds=2.5,
+                text="Valve inspected",
+            )
+        ],
+    )
+    image_result = VisualExtractionResult(
+        source_evidence_id=image.id,
+        uncertainties=[
+            ExtractionUncertainty(
+                code=ExtractionUncertaintyCode.PROVIDER_UNAVAILABLE,
+                message="Gemini image extraction service is unavailable.",
+                source_evidence_ids=[image.id],
+            )
+        ],
+    )
+    configure_query(db, [audio, image])
+
+    result = make_service(
+        db,
+        storage,
+        audio_transcriber=MockAudioTranscriptionProvider(transcription),
+        audio_extractor=MockAudioObservationExtractor(
+            [make_audio_proposal(audio.id)]
+        ),
+        image_provider=MockImageObservationProvider(image_result),
+    ).extract(
+        ExtractionRequest(
+            task_id=task_id,
+            evidence_ids=[audio.id, image.id],
+        )
+    )
+
+    assert result.audio_transcription is not None
+    assert result.audio_transcription.transcript == "Valve inspected"
+    assert [item.observation_type for item in result.proposed_observations] == [
+        "worker_statement"
+    ]
+    assert result.uncertainties[0].code == (
+        ExtractionUncertaintyCode.PROVIDER_UNAVAILABLE
+    )
+    assert result.uncertainties[0].source_evidence_ids == [image.id]
+
+
+def test_image_results_are_preserved_when_audio_provider_is_unavailable(
+    db, storage
+):
+    task_id = uuid4()
+    audio = make_evidence(storage, task_id, EvidenceType.AUDIO)
+    image = make_evidence(storage, task_id, EvidenceType.IMAGE)
+    transcription = AudioTranscriptionResult(
+        source_evidence_id=audio.id,
+        transcript="",
+        uncertainties=[
+            ExtractionUncertainty(
+                code=ExtractionUncertaintyCode.PROVIDER_UNAVAILABLE,
+                message="Groq transcription service is unavailable.",
+                source_evidence_ids=[audio.id],
+            )
+        ],
+    )
+    visual_result = VisualExtractionResult(
+        source_evidence_id=image.id,
+        observations=[make_image_proposal(image.id)],
+    )
+    configure_query(db, [audio, image])
+
+    result = make_service(
+        db,
+        storage,
+        audio_transcriber=MockAudioTranscriptionProvider(transcription),
+        image_provider=MockImageObservationProvider(visual_result),
+    ).extract(
+        ExtractionRequest(
+            task_id=task_id,
+            evidence_ids=[audio.id, image.id],
+        )
+    )
+
+    assert result.audio_transcription is not None
+    assert result.audio_transcription.transcript == ""
+    assert [item.observation_type for item in result.proposed_observations] == [
+        "visible_condition"
+    ]
+    assert result.uncertainties[0].source_evidence_ids == [audio.id]
+
+
+def test_uncertainties_from_both_failed_providers_are_preserved(db, storage):
+    task_id = uuid4()
+    audio = make_evidence(storage, task_id, EvidenceType.AUDIO)
+    image = make_evidence(storage, task_id, EvidenceType.IMAGE)
+    transcription = AudioTranscriptionResult(
+        source_evidence_id=audio.id,
+        transcript="",
+        uncertainties=[
+            ExtractionUncertainty(
+                code=ExtractionUncertaintyCode.PROVIDER_UNAVAILABLE,
+                message="Groq transcription service is unavailable.",
+                source_evidence_ids=[audio.id],
+            )
+        ],
+    )
+    visual_result = VisualExtractionResult(
+        source_evidence_id=image.id,
+        uncertainties=[
+            ExtractionUncertainty(
+                code=ExtractionUncertaintyCode.PROVIDER_UNAVAILABLE,
+                message="Gemini image extraction service is unavailable.",
+                source_evidence_ids=[image.id],
+            )
+        ],
+    )
+    configure_query(db, [audio, image])
+
+    result = make_service(
+        db,
+        storage,
+        audio_transcriber=MockAudioTranscriptionProvider(transcription),
+        image_provider=MockImageObservationProvider(visual_result),
+    ).extract(
+        ExtractionRequest(
+            task_id=task_id,
+            evidence_ids=[audio.id, image.id],
+        )
+    )
+
+    assert result.proposed_observations == []
+    assert {
+        evidence_id
+        for uncertainty in result.uncertainties
+        for evidence_id in uncertainty.source_evidence_ids
+    } == {audio.id, image.id}
+
+
+def test_persists_only_successful_modality_after_partial_failure(db, storage):
+    task_id = uuid4()
+    audio = make_evidence(storage, task_id, EvidenceType.AUDIO)
+    image = make_evidence(storage, task_id, EvidenceType.IMAGE)
+    request = ExtractionRequest(
+        task_id=task_id,
+        evidence_ids=[audio.id, image.id],
+    )
+    response = ExtractionResponse(
+        task_id=task_id,
+        evidence_ids=request.evidence_ids,
+        proposed_observations=[make_image_proposal(image.id)],
+        uncertainties=[
+            ExtractionUncertainty(
+                code=ExtractionUncertaintyCode.PROVIDER_UNAVAILABLE,
+                message="Groq transcription service is unavailable.",
+                source_evidence_ids=[audio.id],
+            )
+        ],
+    )
+    configure_query(db, [audio, image])
+
+    persisted = make_service(db, storage).persist_proposals(request, response)
+
+    assert len(persisted) == 1
+    observation_batch = db.add_all.call_args_list[0].args[0]
+    relationship_batch = db.add_all.call_args_list[1].args[0]
+    assert len(observation_batch) == 1
+    assert isinstance(observation_batch[0], Observation)
+    assert len(relationship_batch) == 1
+    assert isinstance(relationship_batch[0], EvidenceRelationship)
+    assert relationship_batch[0].source_evidence_id == image.id
+    assert relationship_batch[0].target_observation_id == persisted[0].id
+    assert relationship_batch[0].relationship_metadata["image_region"] == {
+        "x": 0.1,
+        "y": 0.1,
+        "width": 0.5,
+        "height": 0.5,
+    }
+    db.commit.assert_called_once()
+    db.rollback.assert_not_called()
+
+
+def test_repeated_persistence_calls_create_distinct_history_records(
+    db, storage
+):
+    task_id = uuid4()
+    image = make_evidence(storage, task_id, EvidenceType.IMAGE)
+    request = ExtractionRequest(
+        task_id=task_id,
+        evidence_ids=[image.id],
+    )
+    response = ExtractionResponse(
+        task_id=task_id,
+        evidence_ids=request.evidence_ids,
+        proposed_observations=[make_image_proposal(image.id)],
+    )
+    configure_query(db, [image])
+    service = make_service(db, storage)
+
+    first = service.persist_proposals(request, response)
+    second = service.persist_proposals(request, response)
+
+    observation_ids = {first[0].id, second[0].id}
+    relationship_objects = {
+        id(db.add_all.call_args_list[1].args[0][0]),
+        id(db.add_all.call_args_list[3].args[0][0]),
+    }
+    assert len(observation_ids) == 2
+    assert len(relationship_objects) == 2
+    assert db.commit.call_count == 2
 
 
 def test_evidence_from_another_task_is_not_found(db, storage):

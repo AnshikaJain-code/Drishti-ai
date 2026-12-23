@@ -40,10 +40,7 @@ export function TasksPage() {
         const matchesStatus = statusFilter === 'all' || task.status === statusFilter
         const haystack = [
           task.title,
-          task.id,
           task.description ?? '',
-          task.protocol_id,
-          task.assigned_worker_id ?? '',
         ].join(' ').toLowerCase()
         return matchesStatus && haystack.includes(search.toLowerCase())
       }),
@@ -98,9 +95,7 @@ export function TasksPage() {
   return (
     <div className="mx-auto max-w-7xl">
       <PageHeader
-        eyebrow="BACKEND TASKS"
         title="Field Tasks"
-        description="Tasks returned by the authenticated task service."
         actions={
           <button
             type="button"
@@ -120,7 +115,7 @@ export function TasksPage() {
           <input
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search title, ID or protocol"
+            placeholder="Search field tasks..."
             className="w-full text-sm outline-none"
           />
         </label>
@@ -159,42 +154,54 @@ export function TasksPage() {
         <div className="rounded-xl border border-slate-200 bg-white px-6 py-16 text-center">
           <ClipboardCheck className="mx-auto text-slate-400" size={24} aria-hidden="true" />
           <p className="mt-3 font-medium text-slate-900">
-            {tasks.length === 0 ? 'No backend tasks found' : 'No tasks match this view'}
+            {tasks.length === 0 ? 'No field tasks yet' : 'No tasks match your search'}
           </p>
           {tasks.length > 0 && (
             <p className="mt-1 text-sm text-slate-500">Change the search or status filter.</p>
           )}
         </div>
       ) : (
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div className="grid gap-4 md:grid-cols-2">
           {filtered.map((task) => (
-            <article key={task.id} className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+            <article
+              key={task.id}
+              className="flex flex-col rounded-xl border border-slate-200 bg-white p-5 shadow-sm transition-shadow hover:shadow-md"
+            >
               <div className="flex items-start justify-between gap-3">
-                <div>
-                  <p className="text-xs font-semibold text-slate-500">{task.id}</p>
-                  <h2 className="mt-1 text-base font-semibold text-slate-950">{task.title}</h2>
-                </div>
-                <StatusBadge tone={task.status === 'completed' ? 'success' : task.status === 'submitted' || task.status === 'under_review' ? 'warning' : 'neutral'}>
+                <h2 className="text-base font-semibold leading-6 text-slate-950">
+                  {task.title}
+                </h2>
+
+                <StatusBadge
+                  tone={
+                    task.status === 'completed'
+                      ? 'success'
+                      : task.status === 'submitted' || task.status === 'under_review'
+                        ? 'warning'
+                        : 'neutral'
+                  }
+                >
                   {taskStatusLabel(task.status)}
                 </StatusBadge>
               </div>
-              <p className="mt-3 text-sm text-slate-600">
+
+              <p className="mt-3 text-sm leading-6 text-slate-600">
                 {task.description || 'No description provided.'}
               </p>
-              <dl className="mt-4 grid gap-2 text-xs text-slate-500 sm:grid-cols-2">
-                <div><dt className="font-medium">Protocol</dt><dd className="mt-1 break-all">{task.protocol_id}</dd></div>
-                <div><dt className="font-medium">Assigned worker ID</dt><dd className="mt-1 break-all">{task.assigned_worker_id ?? 'Unassigned'}</dd></div>
-              </dl>
-              <button
-                type="button"
-                onClick={() => navigate(`/tasks/${task.id}`)}
-                className="mt-5 text-sm font-medium text-blue-700 hover:text-blue-800"
-              >
-                View task details
-              </button>
-            </article>
-          ))}
-        </div>
+
+              <div className="mt-5 border-t border-slate-100 pt-4">
+                <button
+                  type="button"
+                  onClick={() => navigate(`/tasks/${task.id}`)}
+                  className="inline-flex items-center gap-2 text-sm font-semibold text-blue-700 hover:text-blue-800"
+                >
+                  View task details
+                  <span aria-hidden="true">→</span>
+                </button>
+              </div>
+    </article>
+  ))}
+</div>
       )}
 
       {open && (
@@ -249,8 +256,8 @@ export function TasksPage() {
               )}
               <p className="text-xs text-slate-500">
                 {user?.role === 'Field Worker'
-                  ? 'The backend assigns worker-created tasks to your account.'
-                  : 'Tasks created by administrators are unassigned unless assigned through an authorized workflow.'}
+                  ? 'This task will be assigned to your account.'
+                  : 'This task will be created without a worker assignment.'}
               </p>
             </div>
             <div className="mt-6 flex justify-end gap-3">

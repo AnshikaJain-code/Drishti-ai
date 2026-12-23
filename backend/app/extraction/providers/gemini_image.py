@@ -1,10 +1,15 @@
 
 import json
 import logging
-import re
+import math
+import random
+import time
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from typing import BinaryIO
 from uuid import UUID
 
+import httpx
 from google import genai
 from google.genai import errors, types
 from pydantic import ValidationError
@@ -21,40 +26,105 @@ from app.extraction.schemas import (
 )
 
 logger = logging.getLogger(__name__)
-_MAX_PROVIDER_ERROR_MESSAGE_LENGTH = 500
-_SENSITIVE_ASSIGNMENT_PATTERN = re.compile(
-    r"""(?ix)
-    (?P<prefix>["']?(?:x-goog-api-key|google[-_ ]?api[-_ ]?key|api[-_ ]?key|
-    authorization|access[-_ ]?token|key)["']?\s*[:=]\s*)
-    (?:bearer\s+)?(?:"[^"]*"|'[^']*'|[^\s,;}\]]+)
-    """
-)
-_BEARER_TOKEN_PATTERN = re.compile(
-    r"(?i)\bbearer\s+[^\s,;}\]]+"
-)
-_GOOGLE_API_KEY_PATTERN = re.compile(
-    r"\bAIza[0-9A-Za-z_-]{20,}\b"
-)
+_MAX_ATTEMPTS = 3
+_RETRYABLE_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
+_BASE_RETRY_DELAY_SECONDS = 0.5
+_MAX_RETRY_DELAY_SECONDS = 8.0
+_MAX_RETRY_AFTER_SECONDS = 30.0
 
 
-def _safe_provider_error_message(message: object) -> str:
-    if not isinstance(message, str):
-        return "No provider error message was provided."
+def _retry_after_seconds(value: str | None) -> float | None:
+    if not value:
+        return None
 
-    safe_message = _SENSITIVE_ASSIGNMENT_PATTERN.sub(
-        r"\g<prefix>[REDACTED]",
-        message,
+    try:
+        delay = float(value)
+    except ValueError:
+        try:
+            retry_at = parsedate_to_datetime(value)
+        except (TypeError, ValueError, OverflowError):
+            return None
+        if retry_at.tzinfo is None:
+            retry_at = retry_at.replace(tzinfo=timezone.utc)
+        delay = (retry_at - datetime.now(timezone.utc)).total_seconds()
+
+    if not math.isfinite(delay):
+        return None
+    return max(delay, 0.0)
+
+
+def _retry_delay_seconds(
+    failed_attempt: int,
+    retry_after: str | None,
+) -> float | None:
+    backoff_ceiling = min(
+        _BASE_RETRY_DELAY_SECONDS * (2 ** (failed_attempt - 1)),
+        _MAX_RETRY_DELAY_SECONDS,
     )
-    safe_message = _BEARER_TOKEN_PATTERN.sub(
-        "Bearer [REDACTED]",
-        safe_message,
-    )
-    safe_message = _GOOGLE_API_KEY_PATTERN.sub("[REDACTED]", safe_message)
-    safe_message = re.sub(r"[\r\n\t]+", " ", safe_message).strip()
+    jittered_backoff = random.uniform(0.0, backoff_ceiling)
+    server_delay = _retry_after_seconds(retry_after)
+    if server_delay is not None:
+        if server_delay > _MAX_RETRY_AFTER_SECONDS:
+            return None
+        return max(jittered_backoff, server_delay)
+    return jittered_backoff
 
-    if len(safe_message) > _MAX_PROVIDER_ERROR_MESSAGE_LENGTH:
-        return safe_message[: _MAX_PROVIDER_ERROR_MESSAGE_LENGTH - 3] + "..."
-    return safe_message
+
+def _validation_rejection_reason(error: Exception) -> str:
+    if isinstance(error, KeyError):
+        return f"required field {error.args[0]!r} is missing."
+
+    if isinstance(error, ValidationError):
+        details = error.errors(include_input=False)
+        if details:
+            first_error = details[0]
+            location_parts = first_error.get("loc", ())
+            location = ".".join(
+                str(part) for part in location_parts
+            ) or "observation"
+            if (
+                len(location_parts) == 1
+                and location_parts[0] in {"x", "y"}
+                and first_error["type"] in {
+                    "greater_than_equal",
+                    "less_than_equal",
+                }
+            ):
+                return (
+                    f"image_region.{location_parts[0]} must be a normalized "
+                    "coordinate from 0 to 1; pixel and percentage units "
+                    "are not inferred."
+                )
+            if (
+                len(location_parts) == 1
+                and location_parts[0] in {"width", "height"}
+            ):
+                return (
+                    f"image_region.{location_parts[0]} must be a positive "
+                    "normalized extent no greater than 1; pixel and "
+                    "percentage units are not inferred."
+                )
+            message = first_error.get("msg", "failed validation")
+            return (
+                f"field {location!r} failed validation: {message}"
+            )
+
+    if isinstance(error, ValueError) and str(error):
+        return str(error)
+
+    return "a required field has an invalid type."
+
+
+def _failure_category(status_code: int | None) -> str:
+    if status_code == 429:
+        return "rate_limited"
+    if status_code in _RETRYABLE_STATUS_CODES:
+        return "server_error"
+    if status_code in {401, 403}:
+        return "authentication_error"
+    if status_code is not None and 400 <= status_code < 500:
+        return "client_error"
+    return "api_error"
 
 
 class GeminiImageObservationProvider:
@@ -91,7 +161,9 @@ Return a JSON object with this exact structure:
 }
 
 Rules:
-- Coordinates must be normalized between 0 and 1.
+- x, y, width, and height must be normalized fractions between 0 and 1.
+- Do not return pixel or percentage coordinates.
+- Do not estimate an image region if normalized coordinates are uncertain.
 - Origin (0, 0) is the top-left corner.
 - Every image region must fit completely inside the image.
 - Only report observations supported by visible pixels.
@@ -154,42 +226,104 @@ Rules:
                 )
 
             self._client = genai.Client(
-                api_key=settings.gemini_api_key.get_secret_value()
-            )
-
-        try:
-            response = self._client.models.generate_content(
-                model=self._model,
-                contents=[
-                    self._PROMPT,
-                    types.Part.from_bytes(
-                        data=image_bytes,
-                        mime_type=mime_type.lower(),
-                    ),
-                ],
-                config=types.GenerateContentConfig(
-                    response_mime_type="application/json",
-                    temperature=0.0,
+                api_key=settings.gemini_api_key.get_secret_value(),
+                http_options=types.HttpOptions(
+                    retry_options=types.HttpRetryOptions(attempts=1)
                 ),
             )
-        except errors.APIError as exc:
-            status_code = getattr(exc, "code", None)
-            if isinstance(status_code, bool) or not isinstance(status_code, int):
-                status_code = None
-            logger.warning(
-                "Gemini image extraction API request failed "
-                "(exception_type=%s, status_code=%s, message=%s)",
-                type(exc).__name__,
-                status_code,
-                _safe_provider_error_message(exc.message),
-            )
-            return self._unavailable(
-                source_evidence_id,
-                ExtractionUncertaintyCode.PROVIDER_UNAVAILABLE,
-                "Gemini image extraction service is unavailable.",
-            )
 
-        response_text = response.text
+        response = None
+        for attempt in range(1, _MAX_ATTEMPTS + 1):
+            try:
+                response = self._client.models.generate_content(
+                    model=self._model,
+                    contents=[
+                        self._PROMPT,
+                        types.Part.from_bytes(
+                            data=image_bytes,
+                            mime_type=mime_type.lower(),
+                        ),
+                    ],
+                    config=types.GenerateContentConfig(
+                        response_mime_type="application/json",
+                        temperature=0.0,
+                    ),
+                )
+                break
+            except errors.APIError as exc:
+                status_code = exc.code
+                category = _failure_category(status_code)
+                retryable = status_code in _RETRYABLE_STATUS_CODES
+                response_headers = getattr(
+                    getattr(exc, "response", None),
+                    "headers",
+                    None,
+                )
+                retry_after = (
+                    response_headers.get("Retry-After")
+                    if response_headers is not None
+                    else None
+                )
+                retry_delay = (
+                    _retry_delay_seconds(attempt, retry_after)
+                    if retryable and attempt < _MAX_ATTEMPTS
+                    else None
+                )
+                should_retry = retry_delay is not None
+                logger.warning(
+                    "Gemini image extraction request failed "
+                    "(attempt=%s/%s, status_code=%s, "
+                    "failure_category=%s, retrying=%s)",
+                    attempt,
+                    _MAX_ATTEMPTS,
+                    status_code,
+                    category,
+                    should_retry,
+                )
+                if retry_delay is not None:
+                    time.sleep(retry_delay)
+                    continue
+                return self._unavailable(
+                    source_evidence_id,
+                    ExtractionUncertaintyCode.PROVIDER_UNAVAILABLE,
+                    self._api_failure_message(
+                        status_code,
+                        retryable,
+                        attempts=attempt,
+                        retry_deferred=(
+                            retryable
+                            and attempt < _MAX_ATTEMPTS
+                            and retry_delay is None
+                        ),
+                    ),
+                )
+            except httpx.TransportError as exc:
+                category = (
+                    "timeout"
+                    if isinstance(exc, httpx.TimeoutException)
+                    else "network_error"
+                )
+                should_retry = attempt < _MAX_ATTEMPTS
+                logger.warning(
+                    "Gemini image extraction request failed "
+                    "(attempt=%s/%s, status_code=None, "
+                    "failure_category=%s, retrying=%s)",
+                    attempt,
+                    _MAX_ATTEMPTS,
+                    category,
+                    should_retry,
+                )
+                if should_retry:
+                    time.sleep(_retry_delay_seconds(attempt, None))
+                    continue
+                return self._unavailable(
+                    source_evidence_id,
+                    ExtractionUncertaintyCode.PROVIDER_UNAVAILABLE,
+                    "Gemini image extraction service remained unreachable "
+                    f"after {_MAX_ATTEMPTS} attempts.",
+                )
+
+        response_text = getattr(response, "text", None)
 
         if not isinstance(response_text, str) or not response_text.strip():
             return self._unavailable(
@@ -255,13 +389,13 @@ Rules:
 
                 observations.append(proposal)
 
-            except (KeyError, TypeError, ValueError, ValidationError):
+            except (KeyError, TypeError, ValueError, ValidationError) as exc:
                 uncertainties.append(
                     ExtractionUncertainty(
                         code=ExtractionUncertaintyCode.IMAGE_AMBIGUOUS,
                         message=(
-                            f"Gemini observation {index} was rejected because "
-                            "its structure or image provenance was invalid."
+                            f"Gemini observation {index} was rejected: "
+                            f"{_validation_rejection_reason(exc)}"
                         ),
                         source_evidence_ids=[source_evidence_id],
                     )
@@ -272,6 +406,36 @@ Rules:
             observations=observations,
             uncertainties=uncertainties,
         )
+
+    @staticmethod
+    def _api_failure_message(
+        status_code: int | None,
+        retryable: bool,
+        *,
+        attempts: int,
+        retry_deferred: bool,
+    ) -> str:
+        if retry_deferred:
+            return (
+                "Gemini requested a longer retry delay than this extraction "
+                "allows; no additional attempt was made."
+            )
+        if retryable:
+            return (
+                "Gemini image extraction service is temporarily unavailable "
+                f"after {attempts} attempts."
+            )
+        if status_code in {401, 403}:
+            return (
+                "Gemini authentication failed; check the configured "
+                "provider credentials."
+            )
+        if status_code is not None and 400 <= status_code < 500:
+            return (
+                "Gemini rejected the image extraction request "
+                f"(HTTP {status_code})."
+            )
+        return "Gemini image extraction request failed."
 
     @staticmethod
     def _unavailable(

@@ -55,7 +55,13 @@ function PreviewIcon({ evidenceType }: { evidenceType: EvidenceResponse['evidenc
   return <FileImage size={32} className="text-slate-400" aria-hidden="true" />
 }
 
-export function EvidencePreview({ evidence }: { evidence: EvidenceResponse }) {
+export function EvidencePreview({
+  evidence,
+  audioSeek,
+}: {
+  evidence: EvidenceResponse
+  audioSeek?: { evidenceId: string; seconds: number; requestId: number } | null
+}) {
   const { request, requestBlob } = useAuth()
   const evidenceApi = useMemo(
     () => createEvidenceApi(request, requestBlob),
@@ -65,6 +71,7 @@ export function EvidencePreview({ evidence }: { evidence: EvidenceResponse }) {
   const [attempt, setAttempt] = useState(0)
   const previewUrlRef = useRef<string | null>(null)
   const previewKind = previewKindForEvidence(evidence)
+  const audioRef = useRef<HTMLAudioElement>(null)
 
   useEffect(() => {
     if (!previewKind) return
@@ -108,6 +115,18 @@ export function EvidencePreview({ evidence }: { evidence: EvidenceResponse }) {
     }
   }, [attempt, evidence.id, evidenceApi, previewKind])
 
+  useEffect(() => {
+    if (
+      !audioSeek ||
+      audioSeek.evidenceId !== evidence.id ||
+      previewKind !== 'audio'
+    ) return
+    const audio = audioRef.current
+    if (!audio) return
+    audio.currentTime = audioSeek.seconds
+    void audio.play().catch(() => undefined)
+  }, [audioSeek, evidence.id, previewKind])
+
   function markPreviewUnavailable() {
     const objectUrl = previewUrlRef.current
     if (objectUrl) {
@@ -128,7 +147,7 @@ export function EvidencePreview({ evidence }: { evidence: EvidenceResponse }) {
       : null
 
   return (
-    <div className="flex min-h-32 items-center justify-center bg-slate-100 p-3">
+    <div className="flex h-56 w-full items-center justify-center overflow-hidden bg-slate-100 p-3">
       {!previewKind ? (
         <PreviewIcon evidenceType={evidence.evidence_type} />
       ) : !currentPreview ? (
@@ -150,10 +169,11 @@ export function EvidencePreview({ evidence }: { evidence: EvidenceResponse }) {
           src={currentPreview.url}
           alt={evidence.original_filename ?? 'Evidence image'}
           onError={markPreviewUnavailable}
-          className="max-h-56 w-full object-contain"
+          className="h-full w-full object-contain"
         />
       ) : (
         <audio
+          ref={audioRef}
           controls
           preload="metadata"
           src={currentPreview.url}

@@ -51,17 +51,10 @@ export function EvidenceExplorerPage() {
   const filtered = useMemo(
     () => evidence.filter((item) => {
       const task = tasks.find((entry) => entry.id === item.task_id)
-      const metadata = Object.entries(item.evidence_metadata)
-        .map(([key, value]) => `${key} ${JSON.stringify(value) ?? String(value)}`)
-        .join(' ')
       const haystack = [
-        item.id,
         item.evidence_type,
         item.original_filename ?? '',
-        item.task_id,
-        item.mime_type ?? '',
         task?.title ?? '',
-        metadata,
       ].join(' ').toLowerCase()
       return haystack.includes(search.toLowerCase()) &&
         (typeFilter === 'all' || item.evidence_type === typeFilter)
@@ -72,15 +65,13 @@ export function EvidenceExplorerPage() {
   return (
     <div className="mx-auto max-w-7xl">
       <PageHeader
-        eyebrow="BACKEND EVIDENCE"
         title="Evidence Explorer"
-        description="Browse evidence available to your authenticated account."
       />
       <div className="mb-5 flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row">
         <label className="flex flex-1 items-center gap-2 rounded-md border border-slate-200 px-3 py-2">
           <Search size={16} className="text-slate-400" />
           <span className="sr-only">Search evidence</span>
-          <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search evidence, filename, task or metadata" className="w-full text-sm outline-none" />
+          <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search evidence or task..." className="w-full text-sm outline-none" />
         </label>
         <select
           value={typeFilter}
@@ -116,7 +107,7 @@ export function EvidenceExplorerPage() {
       ) : filtered.length === 0 ? (
         <div className="rounded-xl border border-slate-200 bg-white py-16 text-center">
           <p className="font-medium text-slate-900">
-            {evidence.length === 0 ? 'No backend evidence found' : 'No evidence matches this view'}
+            {evidence.length === 0 ? 'No evidence uploaded yet' : 'No evidence matches your search'}
           </p>
           {evidence.length > 0 && (
             <p className="mt-1 text-sm text-slate-500">Try another search or evidence type.</p>
@@ -126,7 +117,6 @@ export function EvidenceExplorerPage() {
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {filtered.map((item) => {
             const task = tasks.find((entry) => entry.id === item.task_id)
-            const metadata = Object.entries(item.evidence_metadata)
 
             return (
               <article
@@ -136,57 +126,34 @@ export function EvidenceExplorerPage() {
                 <EvidencePreview evidence={item} />
 
                 <div className="p-4">
-                  <p className="text-xs font-semibold text-slate-500">{item.id}</p>
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="rounded-full bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700">
+                      {evidenceTypeLabel(item.evidence_type)}
+                    </span>
+                  </div>
 
-                  <p className="mt-1 text-sm font-semibold">
-                    {evidenceTypeLabel(item.evidence_type)}
+                  <p className="mt-3 break-all text-sm font-semibold text-slate-900">
+                    {item.original_filename ?? 'Untitled evidence'}
                   </p>
 
-                  <p className="mt-2 break-all text-sm text-slate-700">
-                    {item.original_filename ?? 'Filename unavailable'}
-                  </p>
-
-                  <p className="mt-3 text-xs text-slate-500">
-                    Linked task: {task ? `${task.title} (${item.task_id})` : item.task_id}
-                  </p>
-
-                  {item.mime_type && (
-                    <p className="mt-1 text-xs text-slate-500">
-                      MIME type: {item.mime_type}
+                  <div className="mt-3">
+                    <p className="text-xs font-medium text-slate-500">Linked task</p>
+                    <p className="mt-1 text-sm text-slate-700">
+                      {task?.title ?? 'Task information unavailable'}
                     </p>
-                  )}
+                  </div>
 
-                  <time className="mt-3 block text-xs text-slate-400">
-                    Uploaded {new Date(item.created_at).toLocaleString()}
-                  </time>
-
-                  {item.captured_at && (
-                    <time className="mt-1 block text-xs text-slate-400">
-                      Captured {new Date(item.captured_at).toLocaleString()}
+                  <div className="mt-4 border-t border-slate-100 pt-3">
+                    <time className="block text-xs text-slate-500">
+                      Uploaded {new Date(item.created_at).toLocaleString()}
                     </time>
-                  )}
 
-                  {metadata.length > 0 && (
-                    <dl className="mt-3 border-t border-slate-100 pt-3">
-                      <dt className="mb-1 text-xs font-medium text-slate-600">
-                        Metadata
-                      </dt>
-
-                      {metadata.map(([key, value]) => (
-                        <div
-                          key={key}
-                          className="mt-1 grid grid-cols-[auto_1fr] gap-x-2 text-xs"
-                        >
-                          <dt className="font-medium text-slate-500">{key}</dt>
-                          <dd className="break-all text-slate-600">
-                            {typeof value === 'string'
-                              ? value
-                              : JSON.stringify(value) ?? String(value)}
-                          </dd>
-                        </div>
-                      ))}
-                    </dl>
-                  )}
+                    {item.captured_at && (
+                      <time className="mt-1 block text-xs text-slate-500">
+                        Captured {new Date(item.captured_at).toLocaleString()}
+                      </time>
+                    )}
+                  </div>
                 </div>
               </article>
             )

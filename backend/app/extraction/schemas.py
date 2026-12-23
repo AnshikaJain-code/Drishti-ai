@@ -33,7 +33,10 @@ class ImageRegion(InputSchema):
     @model_validator(mode="after")
     def region_fits_image(self) -> "ImageRegion":
         if self.x + self.width > 1.0 or self.y + self.height > 1.0:
-            raise ValueError("The normalized image region must fit within the image.")
+            raise ValueError(
+                "A normalized image region must fit within image bounds "
+                "(x + width <= 1 and y + height <= 1)."
+            )
         return self
 
 
@@ -58,8 +61,13 @@ class SourceReference(InputSchema):
         if self.modality is ExtractionModality.AUDIO:
             if self.image_region is not None:
                 raise ValueError("Audio sources cannot include an image region.")
-        elif has_audio_start:
-            raise ValueError("Image sources cannot include audio timestamps.")
+        else:
+            if has_audio_start:
+                raise ValueError("Image sources cannot include audio timestamps.")
+            if self.image_region is None:
+                raise ValueError(
+                    "Image sources must include a normalized image region."
+                )
         return self
 
 

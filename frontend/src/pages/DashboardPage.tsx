@@ -38,14 +38,14 @@ export function DashboardPage() {
         </div>
         {canOpenTasks && (
           <button type="button" onClick={() => navigate('/tasks')} className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800">
-            Create field task
+            View all tasks
           </button>
         )}
       </div>
 
       <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard title="Active tasks" value={status === 'ready' ? String(activeCount) : '—'} detail="Tasks currently in progress" icon={ClipboardCheck} />
-        <StatCard title="Evidence items" value={String(evidence.length)} detail="Demo files in the evidence layer" icon={FileCheck2} />
+        <StatCard title="Evidence items" value={String(evidence.length)} detail="Sample evidence records" icon={FileCheck2} />
         <StatCard title="Review queue" value={status === 'ready' ? String(reviewCount) : '—'} detail="Tasks submitted or under review" icon={ShieldCheck} />
         <StatCard title="Exceptions" value={String(exceptionCount)} detail="Missing or contradictory indicators" icon={TriangleAlert} />
       </div>
@@ -57,7 +57,9 @@ export function DashboardPage() {
               <h2 className="text-sm font-semibold text-slate-900">Recent field tasks</h2>
               <p className="mt-1 text-xs text-slate-500">Current task activity and verification status</p>
             </div>
-            <StatusBadge tone="neutral">{status === 'ready' ? `${tasks.length} records` : 'Backend tasks'}</StatusBadge>
+            <StatusBadge tone="neutral">
+              {status === 'ready' ? `${tasks.length} ${tasks.length === 1 ? 'task' : 'tasks'}` : 'Loading'}
+            </StatusBadge>
           </div>
           {status === 'loading' ? (
             <p role="status" className="px-5 py-12 text-center text-sm text-slate-500">
@@ -74,7 +76,7 @@ export function DashboardPage() {
             <div className="flex min-h-64 items-center justify-center px-6 py-12 text-center">
               <div>
                 <ClipboardCheck className="mx-auto text-slate-400" size={24} aria-hidden="true" />
-                <p className="mt-4 text-sm font-medium text-slate-900">No backend tasks found</p>
+                <p className="mt-4 text-sm font-medium text-slate-900">No field tasks yet</p>
               </div>
             </div>
           ) : (
@@ -87,9 +89,9 @@ export function DashboardPage() {
                   onClick={() => navigate(`/tasks/${task.id}`)}
                   className="flex w-full items-center justify-between px-5 py-4 text-left enabled:hover:bg-slate-50 disabled:cursor-default"
                 >
-                  <div>
-                    <p className="text-xs font-semibold text-slate-500">{task.id}</p>
-                    <p className="mt-1 text-sm font-medium text-slate-900">{task.title}</p>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-slate-900"> {task.title} </p>
+                    <p className="mt-1 text-xs text-slate-500"> Open task details to view evidence and progress. </p>
                   </div>
                   <StatusBadge tone={task.status === 'completed' ? 'success' : task.status === 'submitted' || task.status === 'under_review' ? 'warning' : 'neutral'}>
                     {task.status.replaceAll('_', ' ')}
@@ -102,7 +104,7 @@ export function DashboardPage() {
 
         <aside className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
           <h2 className="text-sm font-semibold text-slate-900">Evidence readiness</h2>
-          <p className="mt-1 text-xs text-slate-500">Workspace verification summary</p>
+          <p className="mt-1 text-xs text-slate-500">Sample evidence verification summary</p>
           <div className="mt-5 space-y-4">
             <div className="flex items-center justify-between text-sm">
               <span className="text-slate-600">Complete</span>

@@ -20,6 +20,7 @@ from app.extraction.schemas import (
     ExtractionModality,
     ExtractionRequest,
     ExtractionResponse,
+    ExtractionUncertainty,
     ImageRegion,
     ObservationProposal,
     SourceReference,
@@ -234,6 +235,58 @@ def test_persists_proposed_observation_and_image_provenance(
             "width": 0.3,
             "height": 0.4,
         },
+    }
+
+
+def test_persists_successful_modality_without_failed_provider_edges(
+    postgres_test_session: Session,
+    tmp_path: Path,
+) -> None:
+    session = postgres_test_session
+    task, evidence_records = seed_task_and_evidence(
+        session,
+        [EvidenceType.IMAGE, EvidenceType.AUDIO],
+    )
+    image, audio = evidence_records
+    request = ExtractionRequest(
+        task_id=task.id,
+        evidence_ids=[image.id, audio.id],
+    )
+    proposal = ObservationProposal(
+        observation_type="visible_condition",
+        extracted_value={"condition": "intact"},
+        confidence=0.9,
+        source_references=[make_image_reference(image.id)],
+    )
+    response = ExtractionResponse(
+        task_id=task.id,
+        evidence_ids=request.evidence_ids,
+        proposed_observations=[proposal],
+        uncertainties=[
+            ExtractionUncertainty(
+                code="provider_unavailable",
+                message="Groq transcription service is unavailable.",
+                source_evidence_ids=[audio.id],
+            )
+        ],
+    )
+
+    persisted = make_service(session, tmp_path).persist_proposals(
+        request,
+        response,
+    )
+
+    assert len(persisted) == 1
+    assert session.query(Observation).count() == 1
+    relationships = session.query(EvidenceRelationship).all()
+    assert len(relationships) == 1
+    assert relationships[0].source_evidence_id == image.id
+    assert relationships[0].target_observation_id == persisted[0].id
+    assert relationships[0].relationship_metadata["image_region"] == {
+        "x": 0.1,
+        "y": 0.2,
+        "width": 0.3,
+        "height": 0.4,
     }
 
 

@@ -6,7 +6,7 @@ export function PageHeader({
   description,
   actions,
 }: {
-  eyebrow: string
+  eyebrow?: string
   title: string
   description?: string
   actions?: ReactNode
@@ -14,9 +14,15 @@ export function PageHeader({
   return (
     <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
       <div>
-        <p className="text-sm font-medium text-blue-700">{eyebrow}</p>
-        <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-950">{title}</h1>
-        {description && <p className="mt-1 max-w-2xl text-sm text-slate-500">{description}</p>}
+        {eyebrow && (
+          <p className="text-sm font-medium text-blue-700">{eyebrow}</p>
+        )}
+        <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-950">
+          {title}
+        </h1>
+        {description && (
+          <p className="mt-1 max-w-2xl text-sm text-slate-500">{description}</p>
+        )}
       </div>
       {actions}
     </div>

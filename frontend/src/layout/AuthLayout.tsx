@@ -23,21 +23,29 @@ export function AuthLayout({
           </div>
         </div>
 
-        <div className="my-auto max-w-md">
-          <div className="mb-6 flex size-12 items-center justify-center rounded-xl border border-slate-700 bg-slate-900">
+        <div className="my-auto max-w-lg">
+          <div className="mb-7 flex size-12 items-center justify-center rounded-xl border border-slate-700 bg-slate-900">
             <ShieldCheck size={24} className="text-blue-400" aria-hidden="true" />
           </div>
-          <p className="text-sm font-medium text-blue-400">Enterprise field operations</p>
-          <h1 className="mt-3 text-4xl font-semibold leading-tight">
-            Document in the field. Review with confidence.
+
+          <p className="text-sm font-semibold tracking-wide text-blue-400">
+            ENTERPRISE FIELD OPERATIONS
+          </p>
+
+          <h1 className="mt-4 text-4xl font-semibold leading-[1.2] tracking-tight">
+            Document work on-site.
+            <span className="block text-blue-400">
+              Turn evidence into confidence.
+            </span>
           </h1>
-          <p className="mt-5 text-sm leading-6 text-slate-400">
-            DRISHTI provides a structured frontend workspace for task documentation,
-            evidence capture, and expert review.
+
+          <p className="mt-6 max-w-md text-base leading-7 text-slate-400">
+            Capture field evidence, structure observations, and help experts review
+            every task with clarity.
           </p>
         </div>
 
-        <p className="text-xs text-slate-500">DRISHTI · Field operations platform</p>
+        <p className="text-xs text-slate-500">DRISHTI · AI Evidence Platform</p>
       </section>
 
       <section className="flex min-h-dvh items-center justify-center px-4 py-8 sm:px-8">
